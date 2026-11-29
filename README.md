@@ -50,16 +50,8 @@ home-manager.users.price = {
 ```
 
 This installs the launcher and, when enabled, the OpenCode plugin and
-`sandboxed-run` skill. It also installs `~/.config/opencode/instructions/eph.md`.
-Add that file to the `instructions` array in your global OpenCode config:
-
-```jsonc
-{
-  "instructions": ["~/.config/opencode/instructions/eph.md"]
-}
-```
-
-Merge this into your existing config. The module does not replace
+`sandboxed-run` skill. The plugin's tool description tells agents when to
+prefer Eph; no separate instruction file is required. The module does not replace
 `opencode.json`, `AGENTS.md`, or any permission rules. To make Eph the
 no-prompt path, allow the `eph` action and keep direct host shell and edit
 actions approval-gated.
@@ -97,8 +89,9 @@ enable setting, and the Home Manager `opencode/eph-launcher` declaration after
 adding their replacements. The new relay keeps the same account, unit names,
 and socket path. Before activating Home Manager, back up the existing manual
 `plugins/eph` and `skills/sandboxed-run` directories so they don't conflict with
-the managed links. Once the new instruction file is in use, remove the old
-Eph guidance from the global `AGENTS.md` to avoid duplicate instructions.
+the managed links. If your OpenCode config lists
+`~/.config/opencode/instructions/eph.md` in `instructions`, remove that entry.
+The plugin now provides the guidance previously in that file.
 
 ## Test
 

@@ -16,7 +16,7 @@ in
       default = pkgs.callPackage ./package.nix { };
       description = "The Eph package to install.";
     };
-    opencode.enable = lib.options.mkEnableOption "the Eph OpenCode plugin, skill, and instruction file";
+    opencode.enable = lib.options.mkEnableOption "the Eph OpenCode plugin and skill";
   };
 
   config = lib.modules.mkIf cfg.enable {
@@ -25,7 +25,6 @@ in
       "opencode/plugins/eph".source = "${integration}/plugins/eph";
       "opencode/eph-launcher".source = "${integration}/eph-launcher";
       "opencode/skills/sandboxed-run".source = "${integration}/skills/sandboxed-run";
-      "opencode/instructions/eph.md".source = "${integration}/AGENTS.md";
     };
   };
 }

@@ -60,8 +60,9 @@ export default {
           "Run one command in the current workspace's disposable offline sandbox. " +
           "Use an argv array with the executable first; arguments are literal, not host shell syntax. " +
           "Home, workspace, and /tmp writes are discarded. Other host paths are generally read-only, " +
-          "not hidden. Direct network access is blocked. Use this for local tests, " +
-          "builds, and formatting previews; use the approval-gated host tools for persistent changes.",
+          "not hidden. Direct network access is blocked. Use the dedicated eph tool by default for " +
+          "local checks, tests, builds, and formatting previews. Don't invoke eph through the host shell " +
+          "or retry a command there without approval. Use the regular edit tools for intentional changes.",
         input: {
           type: "object",
           properties: {
