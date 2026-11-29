@@ -1,0 +1,5 @@
+{
+  "name": "opencode-eph",
+  "type": "module",
+  "exports": "./index.js"
+}
