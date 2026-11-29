@@ -20,7 +20,8 @@ Pass variable values as separate arguments rather than interpolating them into
 the shell script. Scratch files and workspace changes disappear when the call
 ends, so read any output you need before exiting.
 
-Check the exit status and stderr. If the command needs direct network access
-or persistent host writes, explain why and request approval through the host
-shell. Don't retry outside `eph` automatically. Use the normal edit tools for
-intentional file changes.
+Check the exit status and combined stdout/stderr. For long output, inspect the
+returned log path with the read tool as needed. If the command needs direct
+network access or persistent host writes, explain why and request approval
+through the host shell. Don't retry outside `eph` automatically. Use the normal
+edit tools for intentional file changes.

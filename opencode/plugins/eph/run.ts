@@ -1,39 +1,127 @@
 import { spawn } from "node:child_process";
-import type { Readable } from "node:stream";
+import { mkdtemp, open, rm } from "node:fs/promises";
+import { constants, tmpdir } from "node:os";
+import { join } from "node:path";
 
-const outputLimit = 16 * 1024; // per stream
+const inlineBytes = 32 * 1024;
+const inlineLines = 2000;
+const tailBytes = 2048;
+const tailLines = 20;
+const logBytes = 64 * 1024 * 1024;
+const logLifetime = 24 * 60 * 60 * 1000;
 const timeLimit = 5 * 60 * 1000;
 
-function capture(stream: Readable): () => string {
-  const buffer = Buffer.alloc(outputLimit);
-  let used = 0;
-  let truncated = false;
-  stream.on("data", (chunk: Buffer) => {
-    const kept = Math.min(chunk.length, buffer.length - used);
-    if (kept > 0) chunk.copy(buffer, used, 0, kept);
-    used += kept;
-    truncated ||= kept < chunk.length;
-  });
-  return () => buffer.toString("utf8", 0, used) + (truncated ? "\n[output truncated]" : "");
-}
-
-export function run(
+export async function run(
   executable: string,
   argv: readonly string[],
   cwd: string,
   signal: AbortSignal,
   timeout = timeLimit,
-): Promise<string> {
+) {
   signal.throwIfAborted();
-  return new Promise<string>((resolve, reject) => {
-    const child = spawn(executable, ["--", ...argv], {
+  const directory = await mkdtemp(join(tmpdir(), "opencode-eph-"));
+  const path = join(directory, "output.log");
+  const remove = () => rm(directory, { recursive: true, force: true });
+  let retain = false;
+  try {
+    const file = await open(path, "wx+", 0o600);
+    try {
+      let size = 0;
+      let capped = false;
+      const result = await execute(executable, argv, cwd, signal, timeout, async (chunk) => {
+        const kept = Math.min(chunk.length, logBytes - size);
+        if (kept > 0) await file.writeFile(chunk.subarray(0, kept));
+        size += kept;
+        capped ||= kept < chunk.length;
+      }).catch((error: unknown) => {
+        if (hasErrorCode(error, "E2BIG")) {
+          throw new Error(
+            "eph could not start: the arguments and environment exceed the operating system's exec limits (E2BIG)",
+            { cause: error },
+          );
+        }
+        throw error;
+      });
+      const { code, exitSignal } = result;
+      const exitNotice = exitSignal
+        ? `Exit code: ${128 + constants.signals[exitSignal]} (${exitSignal})`
+        : code !== 0 ? `Exit code: ${code ?? "unknown"}` : undefined;
+      const format = (text: string, outputPath?: string) => ({
+        content: [{
+          type: "text" as const,
+          text: exitNotice ? `${text}${text.endsWith("\n") ? "" : "\n"}${exitNotice}` : text,
+        }],
+        output: {
+          output: text,
+          exitCode: code,
+          ...(exitSignal && { signal: exitSignal }),
+          ...(outputPath && { outputPath }),
+        },
+        metadata: {
+          ...(code !== null && { exit: code }),
+          ...(exitSignal && { signal: exitSignal }),
+          ...(outputPath && { outputPath }),
+        },
+      });
+      if (size === 0) return format("(no output)");
+
+      async function read(offset: number): Promise<Buffer> {
+        const buffer = Buffer.alloc(size - offset);
+        for (let used = 0; used < buffer.length;) {
+          const { bytesRead } = await file.read(buffer, used, buffer.length - used, offset + used);
+          if (bytesRead === 0) return buffer.subarray(0, used);
+          used += bytesRead;
+        }
+        return buffer;
+      }
+
+      if (size <= inlineBytes) {
+        const text = (await read(0)).toString("utf8");
+        if (text.replace(/\n$/, "").split("\n").length <= inlineLines) return format(text);
+      }
+      const notice = capped
+        ? `Output exceeded the 64 MiB log limit; later output was discarded. Use the read tool to inspect the captured output: ${path}`
+        : `Output was too long to show inline. Use the read tool to inspect the full output: ${path}`;
+      let message = notice;
+      if (code !== 0) {
+        const tail = await read(Math.max(0, size - tailBytes));
+        let start = 0;
+        while (start < tail.length && (tail[start]! & 0xc0) === 0x80) start++;
+        const excerpt = tail.toString("utf8", start).replace(/\n$/, "").split("\n").slice(-tailLines).join("\n");
+        message += `\n\nTail of ${capped ? "captured " : ""}output:\n${excerpt}`;
+      }
+      await file.close();
+      retain = true;
+      return format(message, path);
+    } finally {
+      if (!retain) await file.close();
+    }
+  } finally {
+    if (retain) {
+      setTimeout(() => void remove().catch(() => {}), logLifetime).unref();
+    } else {
+      await remove();
+    }
+  }
+}
+
+function execute(
+  executable: string,
+  argv: readonly string[],
+  cwd: string,
+  signal: AbortSignal,
+  timeout: number,
+  write: (chunk: Buffer) => Promise<void>,
+): Promise<{ code: number | null; exitSignal: NodeJS.Signals | null }> {
+  signal.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    // Share one pipe before exec, without interpolating any command arguments.
+    const child = spawn("/bin/sh", ["-c", 'exec "$@" 2>&1', "eph", executable, "--", ...argv], {
       cwd,
       shell: false,
       detached: true,
-      stdio: ["pipe", "pipe", "pipe"],
+      stdio: ["pipe", "pipe", "inherit"],
     });
-    const stdout = capture(child.stdout);
-    const stderr = capture(child.stderr);
     let failure: unknown;
     const abort = () => stop(new Error("eph cancelled"));
     const timer = setTimeout(() => stop(new Error("eph timed out")), timeout);
@@ -49,25 +137,24 @@ export function run(
       }
       // Don't get stuck waiting for inherited pipe descriptors after teardown.
       child.stdout.destroy();
-      child.stderr.destroy();
     }
 
     child.on("error", (error) => stop(error));
     child.stdin.on("error", (error) => {
       if (!hasErrorCode(error, "EPIPE")) stop(error);
     });
-    child.once("close", (code, exitSignal) => {
+    const outputDone = (async () => {
+      for await (const chunk of child.stdout) await write(chunk);
+    })().catch(stop);
+    child.once("close", async (code, exitSignal) => {
+      await outputDone;
       clearTimeout(timer);
       signal.removeEventListener("abort", abort);
       if (failure) {
         reject(failure);
         return;
       }
-      resolve([
-        exitSignal ? `eph terminated by ${exitSignal}` : `eph exited with code ${code}`,
-        `stdout:\n${stdout()}`,
-        `stderr:\n${stderr()}`,
-      ].join("\n"));
+      resolve({ code, exitSignal });
     });
     child.stdin.end();
     signal.addEventListener("abort", abort, { once: true });

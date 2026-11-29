@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import plugin from "./index.ts";
 import { run } from "./run.ts";
 
-const limit = 16 * 1024;
+const limit = 32 * 1024;
 
 async function workspace(t: TestContext): Promise<string> {
   await mkdir("/tmp/opencode", { recursive: true });
@@ -31,20 +31,77 @@ test("passes literal argv with the trusted cwd and closed piped stdin", async (t
   const args = ["has spaces", "", "$(echo unsafe); /tmp/example", "--flag"];
   const result = await run(process.execPath, [script, ...args], cwd, new AbortController().signal);
   assert.equal(
-    result,
-    `eph exited with code 7\nstdout:\n${JSON.stringify({ args, cwd, tty: false, path: process.env.PATH, home: process.env.HOME })}\n\nstderr:\ndiagnostic\n`,
+    result.output.output,
+    `${JSON.stringify({ args, cwd, tty: false, path: process.env.PATH, home: process.env.HOME })}\ndiagnostic\n`,
   );
+  assert.equal(result.output.exitCode, 7);
+  assert.equal(result.metadata.exit, 7);
+  assert.deepEqual(result.content, [{ type: "text", text: `${result.output.output}Exit code: 7` }]);
 });
 
-test("drains and bounds both output streams", async (t) => {
+test("captures stdout and stderr in write order without adding separators", async (t) => {
   const cwd = await workspace(t);
   const script = join(cwd, "helper.mjs");
-  await writeFile(script, `process.stdout.write("x".repeat(250000)); process.stderr.write("y".repeat(250000));`);
+  await writeFile(script, `
+    import { writeSync } from "node:fs";
+    writeSync(2, "first\\n");
+    writeSync(1, "second");
+    writeSync(2, " third");
+  `);
   const result = await run(process.execPath, [script], cwd, new AbortController().signal);
-  assert.equal(
-    result,
-    `eph exited with code 0\nstdout:\n${"x".repeat(limit)}\n[output truncated]\nstderr:\n${"y".repeat(limit)}\n[output truncated]`,
-  );
+  assert.deepEqual(result.output, { output: "first\nsecond third", exitCode: 0 });
+  assert.deepEqual(result.content, [{ type: "text", text: "first\nsecond third" }]);
+});
+
+function outputLog(t: TestContext, result: Awaited<ReturnType<typeof run>>): string {
+  const path = result.output.outputPath;
+  assert.ok(path);
+  assert.equal(result.metadata.outputPath, path);
+  t.after(() => rm(dirname(path), { recursive: true, force: true }));
+  return path;
+}
+
+test("saves long successful output in full without an inline preview", async (t) => {
+  const cwd = await workspace(t);
+  const script = join(cwd, "helper.mjs");
+  await writeFile(script, `process.stderr.write("x".repeat(${limit / 2})); process.stdout.write("y".repeat(250000));`);
+  const result = await run(process.execPath, [script], cwd, new AbortController().signal);
+  const path = outputLog(t, result);
+  assert.deepEqual(result.content, [{ type: "text", text: `Output was too long to show inline. Use the read tool to inspect the full output: ${path}` }]);
+  assert.equal((await stat(path)).mode & 0o777, 0o600);
+  assert.equal(await readFile(path, "utf8"), "x".repeat(limit / 2) + "y".repeat(250000));
+});
+
+test("uses a log for many short lines and includes only the last 20 lines on failure", async (t) => {
+  const cwd = await workspace(t);
+  const script = join(cwd, "helper.mjs");
+  const lines = Array.from({ length: 2001 }, (_, index) => `line ${index}`);
+  const text = lines.join("\n") + "\n";
+  await writeFile(script, `process.stderr.write(${JSON.stringify(text)}); process.exitCode = 7;`);
+  const result = await run(process.execPath, [script], cwd, new AbortController().signal);
+  const path = outputLog(t, result);
+  assert.equal(result.output.output, `Output was too long to show inline. Use the read tool to inspect the full output: ${path}\n\nTail of output:\n${lines.slice(-20).join("\n")}`);
+  assert.deepEqual(result.content, [{ type: "text", text: `${result.output.output}\nExit code: 7` }]);
+  assert.equal(await readFile(path, "utf8"), text);
+});
+
+test("bounds the failure tail by bytes even without newlines", async (t) => {
+  const cwd = await workspace(t);
+  const script = join(cwd, "helper.mjs");
+  await writeFile(script, `process.stderr.write("x".repeat(${limit}) + "🙂".repeat(511) + "end"); process.exitCode = 1;`);
+  const result = await run(process.execPath, [script], cwd, new AbortController().signal);
+  outputLog(t, result);
+  assert.equal(result.output.output.split("\n").at(-1), "x" + "🙂".repeat(511) + "end");
+});
+
+test("reports signal termination separately from the transcript", async (t) => {
+  const cwd = await workspace(t);
+  const script = join(cwd, "helper.mjs");
+  await writeFile(script, `process.kill(process.pid, "SIGTERM");`);
+  const result = await run(process.execPath, [script], cwd, new AbortController().signal);
+  assert.deepEqual(result.output, { output: "(no output)", exitCode: null, signal: "SIGTERM" });
+  assert.deepEqual(result.metadata, { signal: "SIGTERM" });
+  assert.deepEqual(result.content, [{ type: "text", text: "(no output)\nExit code: 143 (SIGTERM)" }]);
 });
 
 test("cancels and times out a running child", async (t) => {
@@ -60,7 +117,10 @@ test("cancels and times out a running child", async (t) => {
 
 test("fails closed on launcher startup errors", async (t) => {
   const cwd = await workspace(t);
-  await assert.rejects(run(join(cwd, "missing"), ["anything"], cwd, new AbortController().signal), { code: "ENOENT" });
+  const missing = join(cwd, "missing");
+  const result = await run(missing, ["anything"], cwd, new AbortController().signal);
+  assert.equal(result.output.exitCode, 127);
+  assert.ok(result.output.output.includes(missing));
 });
 
 test("validates argv and enforces the eph permission before launch", async () => {
@@ -85,6 +145,19 @@ test("validates argv and enforces the eph permission before launch", async () =>
   assert.equal(checks.length, 1);
   assert.equal(checks[0]?.action, "eph");
   assert.equal(checks[0]?.sessionID, "s");
+  // Neither the former argument count nor byte cap should block permission checks.
+  await assert.rejects(tool.execute({ argv: ["printf", ...Array(150).fill("x")] }, context), /permission denied/);
+  assert.equal(checks.length, 2);
+  await assert.rejects(tool.execute({ argv: ["printf", "x".repeat(40 * 1024)] }, context), /permission denied/);
+  assert.equal(checks.length, 3);
+});
+
+test("reports the operating system's argument limit when spawning fails", async (t) => {
+  const cwd = await workspace(t);
+  await assert.rejects(
+    run(process.execPath, ["x".repeat(2 * 1024 * 1024)], cwd, new AbortController().signal),
+    /exceed the operating system's exec limits \(E2BIG\)/,
+  );
 });
 
 const launcher = process.env.EPH_TEST_LAUNCHER;
@@ -99,7 +172,7 @@ test("packaged eph runs with disposable workspace writes", { skip: !launcher }, 
     cwd,
     new AbortController().signal,
   );
-  assert.equal(result, "eph exited with code 0\nstdout:\nliteral $()\nstderr:\n");
+  assert.deepEqual(result.output, { output: "literal $()", exitCode: 0 });
   assert.equal(await readFile(file, "utf8"), "original");
 });
 
@@ -112,7 +185,7 @@ test("packaged eph permits nested user namespaces", { skip: !launcher }, async (
     cwd,
     new AbortController().signal,
   );
-  assert.equal(result, "eph exited with code 0\nstdout:\nnested\nstderr:\n");
+  assert.deepEqual(result.output, { output: "nested", exitCode: 0 });
 });
 
 test("packaged eph overlays home and keeps the rest of /tmp private", { skip: !launcher }, async (t) => {
@@ -142,7 +215,7 @@ test("packaged eph overlays home and keeps the rest of /tmp private", { skip: !l
     cwd,
     new AbortController().signal,
   );
-  assert.equal(result, "eph exited with code 0\nstdout:\nok\nstderr:\n");
+  assert.deepEqual(result.output, { output: "ok", exitCode: 0 });
   assert.equal(await readFile(marker, "utf8"), "original");
   await assert.rejects(readFile(join(hostTemp, "sandbox-file")), { code: "ENOENT" });
 });

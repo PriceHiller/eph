@@ -5,9 +5,20 @@ After Home Manager activates `opencode/eph-launcher`, use `eph` with an
 argument array such as `{"argv":["git","status","--short"]}`. The plugin
 resolves the Home Manager link to the packaged Nix executable and takes the
 working directory from OpenCode's active Location, not from the tool input.
-It invokes the launcher directly with no host shell and inherits the
-OpenCode server's environment. Standard input is closed, each output stream is capped at
-16 KiB, and runs stop on cancellation or after five minutes.
+It uses a fixed shell wrapper to merge stdout and stderr before executing the
+launcher. Arguments are passed literally, not evaluated by the shell. The
+launcher inherits the OpenCode server's environment. Standard input is closed,
+and runs stop on cancellation or after five minutes. Output is captured through
+a pipe, not a terminal.
+
+Combined output streams to a private temporary file. Results up to 32 KiB and
+2,000 lines are returned inline; longer results give the agent a path to read.
+As with OpenCode's `shell` tool, exit status is recorded separately. Successful
+commands have no status line; failures get an exit-code notice after the output.
+Failed commands with long output also show up to 20 lines and 2 KiB from the end
+of the captured log. The log keeps the first 64 MiB and reports if later output
+was discarded. Retained logs are scheduled for removal after 24 hours while
+the OpenCode server stays running.
 
 The workspace is readable inside `eph`; OpenCode's per-file `read` rules
 are not applied to commands inside the sandbox. Writes there are disposable.

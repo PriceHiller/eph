@@ -4,8 +4,6 @@ import { hasErrorCode, run } from "./run.ts";
 // Home Manager links this to the packaged executable, independent of the
 // service's PATH, project settings, or the tool input.
 const launcher = new URL("../../eph-launcher", import.meta.url);
-const maxArgs = 128;
-const maxArgBytes = 32 * 1024;
 
 // The subset of the OpenCode server plugin API that Eph uses.
 interface ToolCallContext {
@@ -21,12 +19,15 @@ interface ToolDefinition {
   description: string;
   input: Record<string, unknown>;
   options: { permission: string; codemode: boolean };
-  execute(input: { argv: unknown }, context: ToolCallContext): Promise<{ content: string }>;
+  output: Record<string, unknown>;
+  execute(input: { argv: unknown }, context: ToolCallContext): ReturnType<typeof run>;
 }
 
 interface PluginContext {
   location: { directory: string };
-  tool: { transform(register: (editor: { add(tool: ToolDefinition): void }) => void): Promise<unknown> };
+  tool: {
+    transform(register: (editor: { add(tool: ToolDefinition): void }) => void): Promise<unknown>;
+  };
   permission: {
     assert(check: {
       sessionID: string;
@@ -40,12 +41,9 @@ interface PluginContext {
 }
 
 function isArgv(value: unknown): value is string[] {
-  if (!Array.isArray(value) || value.length === 0 || value.length > maxArgs) return false;
-  let bytes = 0;
+  if (!Array.isArray(value) || value.length === 0) return false;
   for (const argument of value) {
     if (typeof argument !== "string" || argument.includes("\0")) return false;
-    bytes += Buffer.byteLength(argument) + 1;
-    if (bytes > maxArgBytes) return false;
   }
   return value[0] !== "";
 }
@@ -69,12 +67,23 @@ export default {
             argv: {
               type: "array",
               minItems: 1,
-              maxItems: maxArgs,
-              items: { type: "string", maxLength: maxArgBytes },
-              description: "Executable followed by its arguments, e.g. [\"git\", \"status\", \"--short\"].",
+              items: { type: "string" },
+              description:
+                'Executable followed by its arguments, e.g. ["git", "status", "--short"].',
             },
           },
           required: ["argv"],
+          additionalProperties: false,
+        },
+        output: {
+          type: "object",
+          properties: {
+            output: { type: "string", description: "Combined stdout and stderr, or a notice for long output." },
+            exitCode: { type: ["integer", "null"], description: "Process exit code, or null if ended by a signal." },
+            signal: { type: "string", description: "Signal that ended the command, if any." },
+            outputPath: { type: "string", description: "Readable log path when output is too long to show inline." },
+          },
+          required: ["output", "exitCode"],
           additionalProperties: false,
         },
         options: { permission: "eph", codemode: false },
@@ -82,7 +91,9 @@ export default {
           const { signal } = context;
           signal.throwIfAborted();
           if (!isArgv(argv)) {
-            throw new Error("eph requires a nonempty executable and a bounded argv array without NUL bytes");
+            throw new Error(
+              "eph requires a nonempty executable and an argv array of strings without NUL bytes",
+            );
           }
 
           await ctx.permission.assert({
@@ -96,15 +107,19 @@ export default {
 
           const executable = await realpath(launcher).catch((error: unknown) => {
             if (hasErrorCode(error, "ENOENT")) {
-              throw new Error("eph is not installed for OpenCode; activate the Home Manager launcher");
+              throw new Error(
+                "eph is not installed for OpenCode; activate the Home Manager launcher",
+              );
             }
             throw error;
           });
           if (!/^\/nix\/store\/[^/]+-eph-[^/]+\/bin\/eph$/.test(executable)) {
-            throw new Error("OpenCode's eph launcher does not resolve to the packaged Nix store executable");
+            throw new Error(
+              "OpenCode's eph launcher does not resolve to the packaged Nix store executable",
+            );
           }
 
-          return { content: await run(executable, argv, ctx.location.directory, signal) };
+          return run(executable, argv, ctx.location.directory, signal);
         },
       });
     });
