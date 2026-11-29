@@ -15,8 +15,7 @@ nix run .#eph -- python3 --version
 
 ## Install with Home Manager
 
-Add `inputs.eph.url = "path:/absolute/path/to/Eph";` to your flake, then
-add this to your Home Manager user configuration:
+Add `eph` to your flake, then add this to your Home Manager user configuration:
 
 ```nix
 {
