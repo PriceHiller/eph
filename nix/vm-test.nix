@@ -2,6 +2,9 @@
 {
   name = "eph";
 
+  # The Forgejo runner can use QEMU software emulation without KVM.
+  requiredFeatures.kvm = false;
+
   nodes.machine =
     { pkgs, ... }:
     {

@@ -23,7 +23,7 @@
         }
       );
       checks = forEachSystem (system: {
-        eph-vm = nixpkgs.legacyPackages.${system}.testers.nixosTest (
+        eph-vm = nixpkgs.legacyPackages.${system}.testers.runNixOSTest (
           import ./nix/vm-test.nix { inherit (self.packages.${system}) eph; }
         );
       });

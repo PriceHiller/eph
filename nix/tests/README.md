@@ -10,8 +10,8 @@ before the command starts.
 
 ## Run the tests
 
-From the Eph repository root, run the check for your system on a Nix builder
-with KVM support:
+From the Eph repository root, run the check for your system. KVM is optional;
+QEMU can fall back to software emulation.
 
 ```sh
 nix build --no-link -L .#checks.x86_64-linux.eph-vm
