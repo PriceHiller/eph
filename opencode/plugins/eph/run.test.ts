@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
-import plugin from "./index.js";
-import { run } from "./run.js";
+import { test, type TestContext } from "node:test";
+import plugin from "./index.ts";
+import { run } from "./run.ts";
 
 const limit = 16 * 1024;
 
-async function workspace(t) {
+async function workspace(t: TestContext): Promise<string> {
   await mkdir("/tmp/opencode", { recursive: true });
   const cwd = await mkdtemp("/tmp/opencode/eph-test-");
   t.after(() => rm(cwd, { recursive: true, force: true }));
@@ -22,7 +23,7 @@ test("passes literal argv with the trusted cwd and closed piped stdin", async (t
     process.stdin.resume();
     process.stdin.on("end", () => {
       console.log(JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(),
-        tty: isatty(0) || isatty(1) || isatty(2), path: process.env.PATH }));
+        tty: isatty(0) || isatty(1) || isatty(2) }));
       console.error("diagnostic");
       process.exitCode = 7;
     });
@@ -63,23 +64,32 @@ test("fails closed on launcher startup errors", async (t) => {
 });
 
 test("validates argv and enforces the eph permission before launch", async () => {
-  let tool;
-  const checks = [];
+  type PluginContext = Parameters<typeof plugin.setup>[0];
+  type Editor = Parameters<Parameters<PluginContext["tool"]["transform"]>[0]>[0];
+  type Tool = Parameters<Editor["add"]>[0];
+  const tools: Tool[] = [];
+  const checks: Parameters<PluginContext["permission"]["assert"]>[0][] = [];
   await plugin.setup({
-    tool: { async transform(register) { register({ add(definition) { tool = definition; } }); } },
+    location: { directory: process.cwd() },
+    tool: { async transform(register) { register({ add(definition) { tools.push(definition); } }); } },
     permission: { async assert(check) { checks.push(check); throw new Error("permission denied"); } },
   });
+  assert.equal(tools.length, 1);
+  const [tool] = tools;
+  assert.ok(tool);
   const context = { signal: new AbortController().signal, agent: "build", sessionID: "s", messageID: "m", id: "c" };
   assert.equal(tool.options.permission, "eph");
   await assert.rejects(tool.execute({ argv: ["printf", "invalid\0"] }, context), /without NUL bytes/);
   assert.deepEqual(checks, []);
   await assert.rejects(tool.execute({ argv: ["pwd"] }, context), /permission denied/);
-  assert.equal(checks[0].action, "eph");
-  assert.equal(checks[0].sessionID, "s");
+  assert.equal(checks.length, 1);
+  assert.equal(checks[0]?.action, "eph");
+  assert.equal(checks[0]?.sessionID, "s");
 });
 
 const launcher = process.env.EPH_TEST_LAUNCHER;
 test("packaged eph runs with disposable workspace writes", { skip: !launcher }, async (t) => {
+  assert.ok(launcher);
   const cwd = await workspace(t);
   const file = join(cwd, "marker");
   await writeFile(file, "original");

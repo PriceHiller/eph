@@ -13,9 +13,9 @@ stdenv.mkDerivation {
     fileset = lib.fileset.unions [
       ../src
       ../opencode/AGENTS.md
-      ../opencode/plugins/eph/index.js
+      ../opencode/plugins/eph/index.ts
       ../opencode/plugins/eph/package.json
-      ../opencode/plugins/eph/run.js
+      ../opencode/plugins/eph/run.ts
       ../opencode/skills
     ];
   };

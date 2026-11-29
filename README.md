@@ -84,10 +84,10 @@ Eph guidance from the global `AGENTS.md` to avoid duplicate instructions.
 
 ## Test
 
-Run the integration test with an unwrapped Node executable so that Bubblewrap
-can create its namespaces.
+Run the integration test with an unwrapped Node executable that supports
+TypeScript type stripping, so that Bubblewrap can create its namespaces.
 
 ```sh
-node --test opencode/plugins/eph/run.test.js
-EPH_TEST_LAUNCHER="$PWD/result/bin/eph" node --test opencode/plugins/eph/run.test.js
+node --test opencode/plugins/eph/run.test.ts
+EPH_TEST_LAUNCHER="$PWD/result/bin/eph" node --test opencode/plugins/eph/run.test.ts
 ```

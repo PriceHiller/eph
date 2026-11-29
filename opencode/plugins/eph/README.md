@@ -19,7 +19,11 @@ and `eph` is allowed by default. Existing agent denials and OpenCode's saved
 approvals still apply; review saved approvals if older exceptions are no
 longer wanted.
 
-Run the tests with `bun test plugins/eph/run.test.js` from the OpenCode
-configuration directory. To include the real Bubblewrap integration, set
+OpenCode loads the TypeScript entry point directly; there is no transpilation
+step in the Nix package.
+
+From the Eph checkout, run `node --test opencode/plugins/eph/run.test.ts`.
+To include the real Bubblewrap integration, set
 `EPH_TEST_LAUNCHER` to the packaged `bin/eph` and run the tests using an
-unwrapped Bun or Node executable, as the OpenCode service does.
+unwrapped Bun or Node executable with native TypeScript support, as the
+OpenCode service does.
