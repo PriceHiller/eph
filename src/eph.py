@@ -1,4 +1,4 @@
-"""Run a command in a disposable, offline view of the current workspace."""
+"""Run a command offline with disposable home and workspace writes."""
 
 import errno
 import os
@@ -15,8 +15,6 @@ from typing import NoReturn
 LIBEXEC = Path(__file__).resolve().parents[1] / "libexec"
 BWRAP = str(LIBEXEC / "bwrap")
 ALLOW_NIX_RELAY = str(LIBEXEC / "allow-nix-relay")
-
-SANDBOX_HOME = "/tmp/.eph-home"
 HOST_RELAY = "/run/nix-daemon-relay/socket"
 SANDBOX_RELAY = "/nix/var/nix/daemon-socket/socket"
 
@@ -97,89 +95,66 @@ def run(command: list[str]) -> NoReturn:
         raise ValueError("no seccomp filter for this architecture")
 
     user = pwd.getpwuid(os.getuid())
-    home = Path(user.pw_dir)
+    home = Path(user.pw_dir).resolve(strict=True)
     cwd = Path.cwd()
-    workspace = workspace_for(cwd, home)
-    if workspace == home or workspace in home.parents:
-        raise ValueError("run from a project directory, not your home or an ancestor")
-
-    # Make tool entry points available at their usual paths, not all of /run,
-    # /nix/var/nix, or the caller's home. Follow profile symlinks at mount time.
-    tools = [
-        Path("/nix/store"),
-        Path("/run/current-system"),
-        Path("/etc/profiles/per-user") / user.pw_name,
-        Path("/nix/var/nix/profiles/default"),
-        Path("/nix/profile"),
-        *(
-            home / path
-            for path in (
-                ".nix-profile",
-                ".local/state/nix/profile",
-                ".local/bin",
-                ".local/share/npm",
-                ".local/share/bun",
-                ".local/share/poetry/bin",
-                ".local/share/cargo/bin",
-                ".local/share/Dotnet",
-                ".local/share/go/bin",
-            )
-        ),
-        Path("/usr/local/go"),
-    ]
-    reserved = [
-        Path("/" + name)
-        for name in ("dev", "proc", "sys", "run", "nix", "etc", "bin", "usr")
-    ]
-    if any(overlaps(workspace, p) for p in (*tools, *reserved, Path(SANDBOX_HOME))):
-        raise ValueError(f"workspace overlaps a reserved path: {workspace}")
-    if workspace == Path("/tmp") or workspace in Path("/tmp").parents:
-        raise ValueError("run from a project directory, not /tmp")
-
-    mounts = ["--ro-bind", "/nix/store", "/nix/store"]
-    for path in tools[1:]:
-        if path.is_dir():
-            mounts.extend(("--ro-bind", str(path.resolve(strict=True)), str(path)))
-    for name in ("passwd", "group", "nsswitch.conf", "ssl/certs/ca-certificates.crt"):
-        path = Path("/etc") / name
-        if path.is_file():
-            mounts.extend(("--ro-bind", str(path.resolve(strict=True)), str(path)))
-    for name in ("/bin/sh", "/usr/bin/env"):
-        target = Path(name).resolve(strict=True)
-        if Path("/nix/store") not in target.parents:
-            raise ValueError(f"expected {name} to resolve into /nix/store")
-        mounts.extend(("--symlink", str(target), name))
-
-    # Keep only PATH entries backed by the explicit tool mounts. Never take a
-    # launcher dependency from PATH, and never pass through host credentials.
-    path_entries: list[str] = []
-    for entry in os.get_exec_path():
-        path = Path(entry)
-        if not path.is_absolute() or ".." in path.parts:
-            continue
-        if any(tool == path or tool in path.parents for tool in tools):
-            path_entries.append(str(path))
-    path_entries.extend(
-        (
-            f"/etc/profiles/per-user/{user.pw_name}/bin",
-            "/run/current-system/sw/bin",
-            "/bin",
-            "/usr/bin",
-        )
+    reserved = tuple(
+        map(Path, ("/bin", "/dev", "/etc", "/nix", "/proc", "/run", "/sys", "/usr"))
     )
+    temp = Path("/tmp")
+    overlays = [home]
+    if overlaps(home, temp):
+        raise ValueError(f"home overlaps {temp}: {home}")
+    if not cwd.is_relative_to(home):
+        workspace = workspace_for(cwd, home)
+        if overlaps(workspace, home) or workspace == temp or workspace in temp.parents:
+            raise ValueError(f"workspace overlaps home or covers {temp}: {workspace}")
+        overlays.append(workspace)
+    for path in overlays:
+        if any(overlaps(path, p) for p in reserved):
+            raise ValueError(f"overlay overlaps a reserved path: {path}")
+        if os.statvfs(path).f_flag & os.ST_NOEXEC:
+            raise ValueError(f"cannot overlay a noexec path: {path}")
+
+    system = Path("/run/current-system").resolve(strict=True)
+    if Path("/nix/store") not in system.parents:
+        raise ValueError("expected /run/current-system to resolve into /nix/store")
+    mounts = [
+        "--ro-bind",
+        "/",
+        "/",
+        "--proc",
+        "/proc",
+        "--dev",
+        "/dev",
+        "--tmpfs",
+        "/sys",
+        "--tmpfs",
+        "/run",
+        "--symlink",
+        str(system),
+        "/run/current-system",
+        "--perms",
+        "1777",
+        "--tmpfs",
+        str(temp),
+    ]
+    # Mount the overlays after /tmp so a workspace under host /tmp is visible.
+    for path in overlays:
+        mounts.extend(("--overlay-src", str(path), "--tmp-overlay", str(path)))
 
     nix_env: list[str] = []
     use_nix = nix_relay_available()
     if use_nix:
-        mounts.extend(("--ro-bind", HOST_RELAY, SANDBOX_RELAY))
-        nix_env = [
-            "--setenv",
-            "NIX_REMOTE",
-            "daemon",
-            "--setenv",
-            "NIX_CONFIG",
-            "extra-experimental-features = nix-command flakes",
-        ]
+        mounts.extend(
+            (
+                "--tmpfs",
+                str(Path(SANDBOX_RELAY).parent),
+                "--ro-bind",
+                HOST_RELAY,
+                SANDBOX_RELAY,
+            )
+        )
+        nix_env = ["--setenv", "NIX_REMOTE", "daemon"]
         # Apply Landlock after Bubblewrap mounts the relay but before any
         # caller-supplied program can run with AF_UNIX enabled.
         command = [ALLOW_NIX_RELAY, SANDBOX_RELAY, *command]
@@ -199,7 +174,6 @@ def run(command: list[str]) -> NoReturn:
         [
             BWRAP,
             "--unshare-user",
-            "--disable-userns",
             "--unshare-pid",
             "--unshare-ipc",
             "--unshare-net",
@@ -210,38 +184,18 @@ def run(command: list[str]) -> NoReturn:
             "ALL",
             "--die-with-parent",
             "--new-session",
-            "--proc",
-            "/proc",
-            "--dev",
-            "/dev",
-            "--perms",
-            "1777",
-            "--tmpfs",
-            "/tmp",
-            "--perms",
-            "0700",
-            "--dir",
-            SANDBOX_HOME,
             *mounts,
-            "--overlay-src",
-            str(workspace),
-            "--tmp-overlay",
-            str(workspace),
             "--chdir",
             str(cwd),
-            "--clearenv",
             "--setenv",
             "HOME",
-            SANDBOX_HOME,
+            str(home),
             "--setenv",
             "USER",
             user.pw_name,
             "--setenv",
             "LOGNAME",
             user.pw_name,
-            "--setenv",
-            "PATH",
-            ":".join(dict.fromkeys(path_entries)),
             "--setenv",
             "TMPDIR",
             "/tmp",
@@ -251,7 +205,7 @@ def run(command: list[str]) -> NoReturn:
             "--",
             *command,
         ],
-        {},
+        os.environ,
     )
 
 

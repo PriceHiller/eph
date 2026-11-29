@@ -23,7 +23,7 @@ test("passes literal argv with the trusted cwd and closed piped stdin", async (t
     process.stdin.resume();
     process.stdin.on("end", () => {
       console.log(JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(),
-        tty: isatty(0) || isatty(1) || isatty(2) }));
+        tty: isatty(0) || isatty(1) || isatty(2), path: process.env.PATH, home: process.env.HOME }));
       console.error("diagnostic");
       process.exitCode = 7;
     });
@@ -32,7 +32,7 @@ test("passes literal argv with the trusted cwd and closed piped stdin", async (t
   const result = await run(process.execPath, [script, ...args], cwd, new AbortController().signal);
   assert.equal(
     result,
-    `eph exited with code 7\nstdout:\n${JSON.stringify({ args, cwd, tty: false })}\n\nstderr:\ndiagnostic\n`,
+    `eph exited with code 7\nstdout:\n${JSON.stringify({ args, cwd, tty: false, path: process.env.PATH, home: process.env.HOME })}\n\nstderr:\ndiagnostic\n`,
   );
 });
 
@@ -101,4 +101,48 @@ test("packaged eph runs with disposable workspace writes", { skip: !launcher }, 
   );
   assert.equal(result, "eph exited with code 0\nstdout:\nliteral $()\nstderr:\n");
   assert.equal(await readFile(file, "utf8"), "original");
+});
+
+test("packaged eph permits nested user namespaces", { skip: !launcher }, async (t) => {
+  assert.ok(launcher);
+  const cwd = await workspace(t);
+  const result = await run(
+    launcher,
+    ["unshare", "--user", "--", "/bin/sh", "-c", "printf nested"],
+    cwd,
+    new AbortController().signal,
+  );
+  assert.equal(result, "eph exited with code 0\nstdout:\nnested\nstderr:\n");
+});
+
+test("packaged eph overlays home and keeps the rest of /tmp private", { skip: !launcher }, async (t) => {
+  assert.ok(launcher);
+  const cwd = await workspace(t);
+  const home = await mkdtemp(join(homedir(), ".eph-test-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const marker = join(home, "marker");
+  await writeFile(marker, "original");
+  const hostTemp = await workspace(t);
+  const result = await run(
+    launcher,
+    ["/bin/sh", "-ec", `
+      case "$1" in "$HOME"/*) ;; *) exit 2;; esac
+      test "$(cat "$1")" = original
+      printf changed > "$1"
+      test "$(cat "$1")" = changed
+      rm "$1"
+      test ! -e "$1"
+      test "$TMPDIR" = /tmp
+      test ! -e "$2"
+      mkdir "$2"
+      touch "$2/sandbox-file"
+      awk '$5 == "/" && $6 ~ /^ro(,|$)/ { found = 1 } END { exit !found }' /proc/self/mountinfo
+      printf ok
+    `, "_", marker, hostTemp],
+    cwd,
+    new AbortController().signal,
+  );
+  assert.equal(result, "eph exited with code 0\nstdout:\nok\nstderr:\n");
+  assert.equal(await readFile(marker, "utf8"), "original");
+  await assert.rejects(readFile(join(hostTemp, "sandbox-file")), { code: "ENOENT" });
 });

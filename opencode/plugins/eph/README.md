@@ -5,8 +5,8 @@ After Home Manager activates `opencode/eph-launcher`, use `eph` with an
 argument array such as `{"argv":["git","status","--short"]}`. The plugin
 resolves the Home Manager link to the packaged Nix executable and takes the
 working directory from OpenCode's active Location, not from the tool input.
-It invokes the launcher directly with no host shell or inherited
-environment. Standard input is closed, each output stream is capped at
+It invokes the launcher directly with no host shell and inherits the
+OpenCode server's environment. Standard input is closed, each output stream is capped at
 16 KiB, and runs stop on cancellation or after five minutes.
 
 The workspace is readable inside `eph`; OpenCode's per-file `read` rules

@@ -28,7 +28,6 @@ export function run(
   return new Promise<string>((resolve, reject) => {
     const child = spawn(executable, ["--", ...argv], {
       cwd,
-      env: {},
       shell: false,
       detached: true,
       stdio: ["pipe", "pipe", "pipe"],

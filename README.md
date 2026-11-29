@@ -1,8 +1,21 @@
 # Eph
 
-Run a command against a disposable copy-on-write view of a workspace on
-NixOS. Eph uses the host toolchain without giving the command direct network
-access. Workspace writes are discarded when the command exits.
+Run a command on NixOS with the host toolchain and no direct network access.
+Eph presents the host filesystem read-only, with disposable copy-on-write
+overlays for `$HOME` and for the workspace if it is outside `$HOME`. It gives
+each invocation a fresh `/tmp`; a workspace under host `/tmp` is overlaid at
+its original path inside that fresh directory. If an overlay fails, Eph
+does not run the command.
+
+Eph protects against accidental writes, not disclosure. Commands can read
+host files the user can read, including files outside the workspace. Writes
+outside the overlays and `/tmp` generally fail; copy inputs into `/tmp` if a
+test needs a writable copy. Commands inherit the caller's environment (the
+OpenCode server's environment when invoked through the plugin), including
+any secrets it contains. Eph sets `HOME`, `USER`, `LOGNAME`, and `TMPDIR`
+for the sandbox and sets `NIX_REMOTE=daemon` when the optional relay is in
+use. It replaces `/proc`, `/dev`, `/sys`, and `/run` with
+sandbox-local views and recreates the NixOS `/run/current-system` link.
 
 ```sh
 nix build .#eph
@@ -68,9 +81,14 @@ Import the NixOS module at the system level:
 The relay connects to the daemon as a dedicated account in `allowed-users`,
 not `trusted-users`. It does not change daemon build hooks or cache policy.
 Eph uses it automatically on Landlock ABI 9 or newer when the socket exists.
-From a workspace, `eph nix store info` should report `Trusted: 0`.
+From a workspace, `eph nix --extra-experimental-features nix-command store info`
+should report `Trusted: 0`. Eph does not override the caller's `NIX_CONFIG`.
 On older kernels or without the relay, Eph keeps socket creation blocked.
 Host store writes and any daemon-side uploads are not disposable.
+
+Eph allows nested user namespaces so commands can run tools that create
+their own namespaces. The host still needs to permit unprivileged user
+namespaces.
 
 ### Migrating Orion
 

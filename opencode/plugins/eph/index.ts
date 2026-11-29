@@ -59,7 +59,8 @@ export default {
         description:
           "Run one command in the current workspace's disposable offline sandbox. " +
           "Use an argv array with the executable first; arguments are literal, not host shell syntax. " +
-          "Sandbox writes are discarded and no network is available. Use this for local tests, " +
+          "Home, workspace, and /tmp writes are discarded. Other host paths are generally read-only, " +
+          "not hidden. Direct network access is blocked. Use this for local tests, " +
           "builds, and formatting previews; use the approval-gated host tools for persistent changes.",
         input: {
           type: "object",
