@@ -106,7 +106,7 @@ read-only system paths, `PATH` handling, nested user namespaces, and socket
 isolation with the Nix relay disabled.
 
 See the [VM test README](nix/tests/README.md) for the test layout,
-and troubleshooting.
+troubleshooting, and Python language-server setup with `uv`.
 
 Run the integration test with an unwrapped Node executable that supports
 TypeScript type stripping, so that Bubblewrap can create its namespaces.

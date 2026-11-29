@@ -4,16 +4,14 @@ import shlex
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from pathlib import PurePosixPath
-from typing import Protocol
+from typing import TYPE_CHECKING
 
-
-class Machine(Protocol):
-    def wait_for_unit(self, unit: str, /) -> None: ...
-    def succeed(self, command: str, /) -> str: ...
+if TYPE_CHECKING:
+    from test_driver.machine import QemuMachine as TestMachine
 
 
 def check_eph(
-    machine: Machine,
+    machine: "TestMachine",
     subtest: Callable[[str], AbstractContextManager[None]],
     launcher: str,
     guest_scripts: str,

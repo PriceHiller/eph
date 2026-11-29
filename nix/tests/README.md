@@ -41,3 +41,29 @@ nix build --no-link -L "path:$PWD#checks.x86_64-linux.eph-vm"
   for example `python3 nix/tests/guest/namespaces.py /path/to/bin/eph`.
   The socket test assumes the optional Nix relay is disabled. Tests that
   need files create and clean up their own fixtures.
+
+## Set up Python editor support
+
+With `nix`, `jq`, and `uv` on `PATH`, run this from the Eph repository root:
+
+```sh
+sh nix/tests/setup-typing.sh
+```
+
+Select `.venv/bin/python` as the Python interpreter for the Eph workspace
+in your language server. The setup script:
+
+1. Uses `nix flake archive` to locate the nixpkgs source pinned by
+   `flake.lock`, without updating the lock file.
+2. Creates a local `.venv` with `uv` if one doesn't already exist.
+3. Writes a `.pth` file into the environment's `site-packages` pointing to
+   the NixOS test driver's typed Python source.
+
+There is no separate stub package to download. `vm.py` imports the driver's
+real type under `TYPE_CHECKING`; the NixOS runner supplies the actual driver
+objects at runtime. The virtual environment is only for editor support:
+it does not install the driver's runtime dependencies, and it is not
+needed to run the VM check.
+
+Rerun the setup after updating `flake.lock` or if the referenced nixpkgs
+source is removed by Nix garbage collection.
