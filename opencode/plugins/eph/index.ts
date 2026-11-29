@@ -77,7 +77,7 @@ export default {
           required: ["argv"],
           additionalProperties: false,
         },
-        options: { permission: "eph", codemode: true },
+        options: { permission: "eph", codemode: false },
         async execute({ argv }, context) {
           const { signal } = context;
           signal.throwIfAborted();
