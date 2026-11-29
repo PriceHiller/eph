@@ -95,6 +95,19 @@ The plugin now provides the guidance previously in that file.
 
 ## Test
 
+Run the packaged launcher in a NixOS VM (choose the host's system):
+
+```sh
+nix build .#checks.x86_64-linux.eph-vm -L
+```
+
+The VM checks disposable home and workspace writes, a fresh `/tmp`,
+read-only system paths, `PATH` handling, nested user namespaces, and socket
+isolation with the Nix relay disabled.
+
+See the [VM test README](nix/tests/README.md) for the test layout,
+and troubleshooting.
+
 Run the integration test with an unwrapped Node executable that supports
 TypeScript type stripping, so that Bubblewrap can create its namespaces.
 
