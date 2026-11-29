@@ -31,10 +31,11 @@ stdenv.mkDerivation {
 
     mkdir -p "$out/bin" "$out/share"
     install -Dm755 allow-nix-relay "$out/libexec/allow-nix-relay"
-    substitute src/eph "$out/bin/eph" \
-      --replace-fail '@python@' '${lib.meta.getExe python3}' \
-      --replace-fail '@bwrap@' '${lib.meta.getExe bubblewrap}' \
-      --replace-fail '@allowNixRelay@' "$out/libexec/allow-nix-relay"
+    ln -s '${lib.meta.getExe bubblewrap}' "$out/libexec/bwrap"
+    {
+      printf '%s\n' '#!${lib.meta.getExe python3} -I'
+      cat src/eph.py
+    } > "$out/bin/eph"
     chmod +x "$out/bin/eph"
 
     cp -r opencode "$out/share/eph"

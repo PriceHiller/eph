@@ -1,4 +1,3 @@
-#!@python@ -I
 """Run a command in a disposable, offline view of the current workspace."""
 
 import errno
@@ -13,8 +12,10 @@ import sys
 from pathlib import Path
 from typing import NoReturn
 
-BWRAP = "@bwrap@"
-ALLOW_NIX_RELAY = "@allowNixRelay@"
+LIBEXEC = Path(__file__).resolve().parents[1] / "libexec"
+BWRAP = str(LIBEXEC / "bwrap")
+ALLOW_NIX_RELAY = str(LIBEXEC / "allow-nix-relay")
+
 SANDBOX_HOME = "/tmp/.eph-home"
 HOST_RELAY = "/run/nix-daemon-relay/socket"
 SANDBOX_RELAY = "/nix/var/nix/daemon-socket/socket"
