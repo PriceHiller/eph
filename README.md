@@ -102,3 +102,42 @@ TypeScript type stripping, so that Bubblewrap can create its namespaces.
 node --test opencode/plugins/eph/run.test.ts
 EPH_TEST_LAUNCHER="$PWD/result/bin/eph" node --test opencode/plugins/eph/run.test.ts
 ```
+
+### Prototype: whole-filesystem overlays
+
+The launcher uses a read-only root. To check whether the host can
+support a disposable overlay of `/` and its ordinary child mounts, run this
+from a normal NixOS terminal, **not** from inside Eph:
+
+```sh
+python3 -I tests/probe-root-overlay.py "$(command -v bwrap)"
+```
+
+Add `--minimal` to test the root overlay and just the child mounts needed for
+Python and the home marker, independently of the rest of the mount tree.
+
+The probe runs a fixed check against a throwaway home file and verifies that
+its modification and deletion did not reach the host. It does not enable the
+Nix relay or a persistent cache. It stops at unsupported mounts rather than
+falling back to writable host binds. File mounts, stacked mounts, and
+ordinary `noexec` mounts are known limitations of this first probe. It
+also rejects automounts without probing their contents.
+
+On Orion, Bubblewrap 0.13.1 mounts a home-directory overlay but fails when
+using `/` as the lower layer (`failed to clone lowerpath` in the kernel
+log). Linux refuses to clone a lower layer that has locked child mounts.
+Mounting the child overlays separately does not remove that restriction
+from the original lower layer.
+
+To try a userspace root instead, run the FUSE probe from the host with
+`fuse-overlayfs` 1.18 and `fusermount3` available:
+
+```sh
+python3 -I tests/probe-fuse-root.py \
+  "$(command -v bwrap)" "$(command -v fuse-overlayfs)" "$(command -v fusermount3)"
+```
+
+On Orion this reads the host's `/etc/machine-id` file mount, finds tools
+through `/run/current-system`, and discards home writes and deletions. It
+does not faithfully reproduce the host's synthetic `/bin/sh` entry point.
+It is a fixed feasibility check, not a launcher for arbitrary commands.
