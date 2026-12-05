@@ -2,8 +2,9 @@ import runpy
 import unittest
 from pathlib import Path
 
-
-overlay_paths = runpy.run_path(str(Path(__file__).with_name("probe-root-overlay.py")))["overlay_paths"]
+overlay_paths = runpy.run_path(str(Path(__file__).with_name("probe-root-overlay.py")))[
+    "overlay_paths"
+]
 ROOT = b"1 0 0:1 / / rw - btrfs /dev/root rw\n"
 
 
@@ -14,9 +15,20 @@ class MountPlanTests(unittest.TestCase):
             b"3 1 0:1 /home /home rw - btrfs /dev/root rw\n"
             b"2 1 0:2 / /nix/store ro - btrfs /dev/root rw\n"
         )
-        self.assertEqual(overlay_paths(mountinfo), list(map(Path, (
-            "/", "/home", "/nix/store", "/home/user/my cache",
-        ))))
+        self.assertEqual(
+            overlay_paths(mountinfo),
+            list(
+                map(
+                    Path,
+                    (
+                        "/",
+                        "/home",
+                        "/nix/store",
+                        "/home/user/my cache",
+                    ),
+                )
+            ),
+        )
 
     def test_skips_replaced_subtrees_but_not_path_prefixes(self):
         mountinfo = ROOT + (
@@ -33,7 +45,10 @@ class MountPlanTests(unittest.TestCase):
             (b"2 1 0:2 / /net rw - autofs systemd rw\n", "special filesystem autofs"),
             (b"2 1 0:2 / /data rw,noexec - tmpfs tmpfs rw\n", "noexec"),
         ):
-            with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, reason):
+            with (
+                self.subTest(reason=reason),
+                self.assertRaisesRegex(ValueError, reason),
+            ):
                 overlay_paths(ROOT + extra)
 
     def test_minimal_plan_includes_only_ancestors_of_targets(self):

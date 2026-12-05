@@ -1,5 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -18,7 +25,9 @@ async function workspace(t: TestContext): Promise<string> {
 test("passes literal argv with the trusted cwd and noninteractive stdin", async (t) => {
   const cwd = await workspace(t);
   const script = join(cwd, "helper.mjs");
-  await writeFile(script, `
+  await writeFile(
+    script,
+    `
     import { isatty } from "node:tty";
     process.stdin.resume();
     process.stdin.on("end", () => {
@@ -27,44 +36,76 @@ test("passes literal argv with the trusted cwd and noninteractive stdin", async 
       console.error("diagnostic");
       process.exitCode = 7;
     });
-  `);
+  `,
+  );
   const args = ["has spaces", "", "$(echo unsafe); /tmp/example", "--flag"];
-  const result = await run(process.execPath, [script, ...args], cwd, new AbortController().signal);
+  const result = await run(
+    process.execPath,
+    [script, ...args],
+    cwd,
+    new AbortController().signal,
+  );
   assert.equal(
     result.output.output,
     `${JSON.stringify({ args, cwd, tty: false, path: process.env.PATH, home: process.env.HOME })}\ndiagnostic\n`,
   );
   assert.equal(result.output.exitCode, 7);
   assert.equal(result.metadata.exit, 7);
-  assert.deepEqual(result.content, [{ type: "text", text: `${result.output.output}Exit code: 7` }]);
+  assert.deepEqual(result.content, [
+    { type: "text", text: `${result.output.output}Exit code: 7` },
+  ]);
 });
 
 test("can reopen /dev/stdin and read EOF", async (t) => {
   const cwd = await workspace(t);
   const script = join(cwd, "helper.mjs");
-  await writeFile(script, `
+  await writeFile(
+    script,
+    `
     import { readFileSync } from "node:fs";
     process.stdout.write(readFileSync("/dev/stdin"));
-  `);
-  const result = await run(process.execPath, [script], cwd, new AbortController().signal);
+  `,
+  );
+  const result = await run(
+    process.execPath,
+    [script],
+    cwd,
+    new AbortController().signal,
+  );
   assert.deepEqual(result.output, { output: "(no output)", exitCode: 0 });
 });
 
 test("captures stdout and stderr in write order without adding separators", async (t) => {
   const cwd = await workspace(t);
   const script = join(cwd, "helper.mjs");
-  await writeFile(script, `
+  await writeFile(
+    script,
+    `
     import { writeSync } from "node:fs";
     writeSync(2, "first\\n");
     writeSync(1, "second");
     writeSync(2, " third");
-  `);
-  const result = await run(process.execPath, [script], cwd, new AbortController().signal);
-  assert.deepEqual(result.output, { output: "first\nsecond third", exitCode: 0 });
-  assert.deepEqual(result.content, [{ type: "text", text: "first\nsecond third" }]);
+  `,
+  );
+  const result = await run(
+    process.execPath,
+    [script],
+    cwd,
+    new AbortController().signal,
+  );
+  assert.deepEqual(result.output, {
+    output: "first\nsecond third",
+    exitCode: 0,
+  });
+  assert.deepEqual(result.content, [
+    { type: "text", text: "first\nsecond third" },
+  ]);
 });
 
-function outputLog(t: TestContext, result: Awaited<ReturnType<typeof run>>): string {
+function outputLog(
+  t: TestContext,
+  result: Awaited<ReturnType<typeof run>>,
+): string {
   const path = result.output.outputPath;
   assert.ok(path);
   assert.equal(result.metadata.outputPath, path);
@@ -75,12 +116,28 @@ function outputLog(t: TestContext, result: Awaited<ReturnType<typeof run>>): str
 test("saves long successful output in full without an inline preview", async (t) => {
   const cwd = await workspace(t);
   const script = join(cwd, "helper.mjs");
-  await writeFile(script, `process.stderr.write("x".repeat(${limit / 2})); process.stdout.write("y".repeat(250000));`);
-  const result = await run(process.execPath, [script], cwd, new AbortController().signal);
+  await writeFile(
+    script,
+    `process.stderr.write("x".repeat(${limit / 2})); process.stdout.write("y".repeat(250000));`,
+  );
+  const result = await run(
+    process.execPath,
+    [script],
+    cwd,
+    new AbortController().signal,
+  );
   const path = outputLog(t, result);
-  assert.deepEqual(result.content, [{ type: "text", text: `Output was too long to show inline. Use the read tool to inspect the full output: ${path}` }]);
+  assert.deepEqual(result.content, [
+    {
+      type: "text",
+      text: `Output was too long to show inline. Use the read tool to inspect the full output: ${path}`,
+    },
+  ]);
   assert.equal((await stat(path)).mode & 0o777, 0o600);
-  assert.equal(await readFile(path, "utf8"), "x".repeat(limit / 2) + "y".repeat(250000));
+  assert.equal(
+    await readFile(path, "utf8"),
+    "x".repeat(limit / 2) + "y".repeat(250000),
+  );
 });
 
 test("uses a log for many short lines and includes only the last 20 lines on failure", async (t) => {
@@ -88,31 +145,66 @@ test("uses a log for many short lines and includes only the last 20 lines on fai
   const script = join(cwd, "helper.mjs");
   const lines = Array.from({ length: 2001 }, (_, index) => `line ${index}`);
   const text = lines.join("\n") + "\n";
-  await writeFile(script, `process.stderr.write(${JSON.stringify(text)}); process.exitCode = 7;`);
-  const result = await run(process.execPath, [script], cwd, new AbortController().signal);
+  await writeFile(
+    script,
+    `process.stderr.write(${JSON.stringify(text)}); process.exitCode = 7;`,
+  );
+  const result = await run(
+    process.execPath,
+    [script],
+    cwd,
+    new AbortController().signal,
+  );
   const path = outputLog(t, result);
-  assert.equal(result.output.output, `Output was too long to show inline. Use the read tool to inspect the full output: ${path}\n\nTail of output:\n${lines.slice(-20).join("\n")}`);
-  assert.deepEqual(result.content, [{ type: "text", text: `${result.output.output}\nExit code: 7` }]);
+  assert.equal(
+    result.output.output,
+    `Output was too long to show inline. Use the read tool to inspect the full output: ${path}\n\nTail of output:\n${lines.slice(-20).join("\n")}`,
+  );
+  assert.deepEqual(result.content, [
+    { type: "text", text: `${result.output.output}\nExit code: 7` },
+  ]);
   assert.equal(await readFile(path, "utf8"), text);
 });
 
 test("bounds the failure tail by bytes even without newlines", async (t) => {
   const cwd = await workspace(t);
   const script = join(cwd, "helper.mjs");
-  await writeFile(script, `process.stderr.write("x".repeat(${limit}) + "🙂".repeat(511) + "end"); process.exitCode = 1;`);
-  const result = await run(process.execPath, [script], cwd, new AbortController().signal);
+  await writeFile(
+    script,
+    `process.stderr.write("x".repeat(${limit}) + "🙂".repeat(511) + "end"); process.exitCode = 1;`,
+  );
+  const result = await run(
+    process.execPath,
+    [script],
+    cwd,
+    new AbortController().signal,
+  );
   outputLog(t, result);
-  assert.equal(result.output.output.split("\n").at(-1), "x" + "🙂".repeat(511) + "end");
+  assert.equal(
+    result.output.output.split("\n").at(-1),
+    "x" + "🙂".repeat(511) + "end",
+  );
 });
 
 test("reports signal termination separately from the transcript", async (t) => {
   const cwd = await workspace(t);
   const script = join(cwd, "helper.mjs");
   await writeFile(script, `process.kill(process.pid, "SIGTERM");`);
-  const result = await run(process.execPath, [script], cwd, new AbortController().signal);
-  assert.deepEqual(result.output, { output: "(no output)", exitCode: null, signal: "SIGTERM" });
+  const result = await run(
+    process.execPath,
+    [script],
+    cwd,
+    new AbortController().signal,
+  );
+  assert.deepEqual(result.output, {
+    output: "(no output)",
+    exitCode: null,
+    signal: "SIGTERM",
+  });
   assert.deepEqual(result.metadata, { signal: "SIGTERM" });
-  assert.deepEqual(result.content, [{ type: "text", text: "(no output)\nExit code: 143 (SIGTERM)" }]);
+  assert.deepEqual(result.content, [
+    { type: "text", text: "(no output)\nExit code: 143 (SIGTERM)" },
+  ]);
 });
 
 test("cancels and times out a running child", async (t) => {
@@ -122,94 +214,163 @@ test("cancels and times out a running child", async (t) => {
   const controller = new AbortController();
   const abortTimer = setTimeout(() => controller.abort(), 100);
   t.after(() => clearTimeout(abortTimer));
-  await assert.rejects(run(process.execPath, [script], cwd, controller.signal, 2000), /eph cancelled/);
-  await assert.rejects(run(process.execPath, [script], cwd, new AbortController().signal, 100), /eph timed out/);
+  await assert.rejects(
+    run(process.execPath, [script], cwd, controller.signal, 2000),
+    /eph cancelled/,
+  );
+  await assert.rejects(
+    run(process.execPath, [script], cwd, new AbortController().signal, 100),
+    /eph timed out/,
+  );
 });
 
 test("fails closed on launcher startup errors", async (t) => {
   const cwd = await workspace(t);
   const missing = join(cwd, "missing");
-  const result = await run(missing, ["anything"], cwd, new AbortController().signal);
+  const result = await run(
+    missing,
+    ["anything"],
+    cwd,
+    new AbortController().signal,
+  );
   assert.equal(result.output.exitCode, 127);
   assert.ok(result.output.output.includes(missing));
 });
 
 test("validates argv and enforces the eph permission before launch", async () => {
   type PluginContext = Parameters<typeof plugin.setup>[0];
-  type Editor = Parameters<Parameters<PluginContext["tool"]["transform"]>[0]>[0];
+  type Editor = Parameters<
+    Parameters<PluginContext["tool"]["transform"]>[0]
+  >[0];
   type Tool = Parameters<Editor["add"]>[0];
   const tools: Tool[] = [];
   const checks: Parameters<PluginContext["permission"]["assert"]>[0][] = [];
   await plugin.setup({
     location: { directory: process.cwd() },
-    tool: { async transform(register) { register({ add(definition) { tools.push(definition); } }); } },
-    permission: { async assert(check) { checks.push(check); throw new Error("permission denied"); } },
+    tool: {
+      async transform(register) {
+        register({
+          add(definition) {
+            tools.push(definition);
+          },
+        });
+      },
+    },
+    permission: {
+      async assert(check) {
+        checks.push(check);
+        throw new Error("permission denied");
+      },
+    },
   });
   assert.equal(tools.length, 1);
   const [tool] = tools;
   assert.ok(tool);
-  const context = { signal: new AbortController().signal, agent: "build", sessionID: "s", messageID: "m", id: "c" };
+  const context = {
+    signal: new AbortController().signal,
+    agent: "build",
+    sessionID: "s",
+    messageID: "m",
+    id: "c",
+  };
   assert.equal(tool.options.permission, "eph");
-  await assert.rejects(tool.execute({ argv: ["printf", "invalid\0"] }, context), /without NUL bytes/);
+  await assert.rejects(
+    tool.execute({ argv: ["printf", "invalid\0"] }, context),
+    /without NUL bytes/,
+  );
   assert.deepEqual(checks, []);
-  await assert.rejects(tool.execute({ argv: ["pwd"] }, context), /permission denied/);
+  await assert.rejects(
+    tool.execute({ argv: ["pwd"] }, context),
+    /permission denied/,
+  );
   assert.equal(checks.length, 1);
   assert.equal(checks[0]?.action, "eph");
   assert.equal(checks[0]?.sessionID, "s");
   // Neither the former argument count nor byte cap should block permission checks.
-  await assert.rejects(tool.execute({ argv: ["printf", ...Array(150).fill("x")] }, context), /permission denied/);
+  await assert.rejects(
+    tool.execute({ argv: ["printf", ...Array(150).fill("x")] }, context),
+    /permission denied/,
+  );
   assert.equal(checks.length, 2);
-  await assert.rejects(tool.execute({ argv: ["printf", "x".repeat(40 * 1024)] }, context), /permission denied/);
+  await assert.rejects(
+    tool.execute({ argv: ["printf", "x".repeat(40 * 1024)] }, context),
+    /permission denied/,
+  );
   assert.equal(checks.length, 3);
 });
 
 test("reports the operating system's argument limit when spawning fails", async (t) => {
   const cwd = await workspace(t);
   await assert.rejects(
-    run(process.execPath, ["x".repeat(2 * 1024 * 1024)], cwd, new AbortController().signal),
+    run(
+      process.execPath,
+      ["x".repeat(2 * 1024 * 1024)],
+      cwd,
+      new AbortController().signal,
+    ),
     /exceed the operating system's exec limits \(E2BIG\)/,
   );
 });
 
 const launcher = process.env.EPH_TEST_LAUNCHER;
-test("packaged eph runs with disposable workspace writes", { skip: !launcher }, async (t) => {
-  assert.ok(launcher);
-  const cwd = await workspace(t);
-  const file = join(cwd, "marker");
-  await writeFile(file, "original");
-  const result = await run(
-    launcher,
-    ["/bin/sh", "-c", "cat /dev/stdin || exit 101; printf '%s' \"$1\" > marker; cat marker", "_", "literal $()"],
-    cwd,
-    new AbortController().signal,
-  );
-  assert.deepEqual(result.output, { output: "literal $()", exitCode: 0 });
-  assert.equal(await readFile(file, "utf8"), "original");
-});
+test(
+  "packaged eph runs with disposable workspace writes",
+  { skip: !launcher },
+  async (t) => {
+    assert.ok(launcher);
+    const cwd = await workspace(t);
+    const file = join(cwd, "marker");
+    await writeFile(file, "original");
+    const result = await run(
+      launcher,
+      [
+        "/bin/sh",
+        "-c",
+        "cat /dev/stdin || exit 101; printf '%s' \"$1\" > marker; cat marker",
+        "_",
+        "literal $()",
+      ],
+      cwd,
+      new AbortController().signal,
+    );
+    assert.deepEqual(result.output, { output: "literal $()", exitCode: 0 });
+    assert.equal(await readFile(file, "utf8"), "original");
+  },
+);
 
-test("packaged eph permits nested user namespaces", { skip: !launcher }, async (t) => {
-  assert.ok(launcher);
-  const cwd = await workspace(t);
-  const result = await run(
-    launcher,
-    ["unshare", "--user", "--", "/bin/sh", "-c", "printf nested"],
-    cwd,
-    new AbortController().signal,
-  );
-  assert.deepEqual(result.output, { output: "nested", exitCode: 0 });
-});
+test(
+  "packaged eph permits nested user namespaces",
+  { skip: !launcher },
+  async (t) => {
+    assert.ok(launcher);
+    const cwd = await workspace(t);
+    const result = await run(
+      launcher,
+      ["unshare", "--user", "--", "/bin/sh", "-c", "printf nested"],
+      cwd,
+      new AbortController().signal,
+    );
+    assert.deepEqual(result.output, { output: "nested", exitCode: 0 });
+  },
+);
 
-test("packaged eph overlays home and keeps the rest of /tmp private", { skip: !launcher }, async (t) => {
-  assert.ok(launcher);
-  const cwd = await workspace(t);
-  const home = await mkdtemp(join(homedir(), ".eph-test-"));
-  t.after(() => rm(home, { recursive: true, force: true }));
-  const marker = join(home, "marker");
-  await writeFile(marker, "original");
-  const hostTemp = await workspace(t);
-  const result = await run(
-    launcher,
-    ["/bin/sh", "-ec", `
+test(
+  "packaged eph overlays home and keeps the rest of /tmp private",
+  { skip: !launcher },
+  async (t) => {
+    assert.ok(launcher);
+    const cwd = await workspace(t);
+    const home = await mkdtemp(join(homedir(), ".eph-test-"));
+    t.after(() => rm(home, { recursive: true, force: true }));
+    const marker = join(home, "marker");
+    await writeFile(marker, "original");
+    const hostTemp = await workspace(t);
+    const result = await run(
+      launcher,
+      [
+        "/bin/sh",
+        "-ec",
+        `
       case "$1" in "$HOME"/*) ;; *) exit 2;; esac
       test "$(cat "$1")" = original
       printf changed > "$1"
@@ -222,11 +383,18 @@ test("packaged eph overlays home and keeps the rest of /tmp private", { skip: !l
       touch "$2/sandbox-file"
       awk '$5 == "/" && $6 ~ /^ro(,|$)/ { found = 1 } END { exit !found }' /proc/self/mountinfo
       printf ok
-    `, "_", marker, hostTemp],
-    cwd,
-    new AbortController().signal,
-  );
-  assert.deepEqual(result.output, { output: "ok", exitCode: 0 });
-  assert.equal(await readFile(marker, "utf8"), "original");
-  await assert.rejects(readFile(join(hostTemp, "sandbox-file")), { code: "ENOENT" });
-});
+    `,
+        "_",
+        marker,
+        hostTemp,
+      ],
+      cwd,
+      new AbortController().signal,
+    );
+    assert.deepEqual(result.output, { output: "ok", exitCode: 0 });
+    assert.equal(await readFile(marker, "utf8"), "original");
+    await assert.rejects(readFile(join(hostTemp, "sandbox-file")), {
+      code: "ENOENT",
+    });
+  },
+);

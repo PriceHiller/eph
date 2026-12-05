@@ -7,13 +7,21 @@ Use the dedicated `eph` tool from the active OpenCode workspace. Pass the
 executable first, followed by one string per argument:
 
 ```json
-{"argv":["python3","-m","json.tool","config.json"]}
+{ "argv": ["python3", "-m", "json.tool", "config.json"] }
 ```
 
 If you need pipes or redirection, run a shell **inside** `eph`:
 
 ```json
-{"argv":["sh","-c","python3 -m json.tool \"$1\" > /tmp/formatted.json && cat /tmp/formatted.json","check","config.json"]}
+{
+  "argv": [
+    "sh",
+    "-c",
+    "python3 -m json.tool \"$1\" > /tmp/formatted.json && cat /tmp/formatted.json",
+    "check",
+    "config.json"
+  ]
+}
 ```
 
 Pass variable values as separate arguments rather than interpolating them into

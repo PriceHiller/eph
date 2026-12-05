@@ -10,7 +10,6 @@ import sys
 import tempfile
 import time
 
-
 CHECK = r"""
 import hashlib
 import os
@@ -43,7 +42,9 @@ def fuse_root(base: Path, fuse_overlayfs: Path, fusermount: Path):
         path.mkdir(mode=0o700)
     daemon = subprocess.Popen(
         [
-            str(fuse_overlayfs), "-f", "-o",
+            str(fuse_overlayfs),
+            "-f",
+            "-o",
             # Record copied-up ownership in user xattrs: the daemon cannot
             # chown the copies it creates of root-owned ancestors like /home.
             f"lowerdir=/,upperdir={upper},workdir={work},xattr_permissions=2",
@@ -55,7 +56,9 @@ def fuse_root(base: Path, fuse_overlayfs: Path, fusermount: Path):
         deadline = time.monotonic() + 10
         while not merged.is_mount():
             if daemon.poll() is not None:
-                raise ValueError(f"fuse-overlayfs exited during setup: {daemon.returncode}")
+                raise ValueError(
+                    f"fuse-overlayfs exited during setup: {daemon.returncode}"
+                )
             if time.monotonic() >= deadline:
                 raise ValueError("timed out waiting for the FUSE mount")
             time.sleep(0.02)
@@ -96,15 +99,46 @@ def probe(bwrap: Path, fuse_overlayfs: Path, fusermount: Path) -> None:
             with fuse_root(Path(base), fuse_overlayfs, fusermount) as merged:
                 subprocess.run(
                     [
-                        str(bwrap), "--unshare-user", "--unshare-pid",
-                        "--unshare-net", "--unshare-ipc", "--cap-drop", "ALL",
-                        "--die-with-parent", "--new-session", "--clearenv", "--chdir", "/",
-                        "--bind", str(merged), "/",
-                        "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/sys",
-                        "--tmpfs", "/run", "--symlink", str(system), "/run/current-system",
-                        "--perms", "1777", "--tmpfs", "/tmp",
-                        "--setenv", "PATH", "/run/current-system/sw/bin:/bin:/usr/bin",
-                        "--", str(python), "-I", "-c", CHECK, str(marker), machine_id,
+                        str(bwrap),
+                        "--unshare-user",
+                        "--unshare-pid",
+                        "--unshare-net",
+                        "--unshare-ipc",
+                        "--cap-drop",
+                        "ALL",
+                        "--die-with-parent",
+                        "--new-session",
+                        "--clearenv",
+                        "--chdir",
+                        "/",
+                        "--bind",
+                        str(merged),
+                        "/",
+                        "--proc",
+                        "/proc",
+                        "--dev",
+                        "/dev",
+                        "--tmpfs",
+                        "/sys",
+                        "--tmpfs",
+                        "/run",
+                        "--symlink",
+                        str(system),
+                        "/run/current-system",
+                        "--perms",
+                        "1777",
+                        "--tmpfs",
+                        "/tmp",
+                        "--setenv",
+                        "PATH",
+                        "/run/current-system/sw/bin:/bin:/usr/bin",
+                        "--",
+                        str(python),
+                        "-I",
+                        "-c",
+                        CHECK,
+                        str(marker),
+                        machine_id,
                     ],
                     stdin=subprocess.DEVNULL,
                     env={},
@@ -112,7 +146,9 @@ def probe(bwrap: Path, fuse_overlayfs: Path, fusermount: Path) -> None:
                 )
         finally:
             if not marker.is_file() or marker.read_bytes() != b"host marker":
-                raise ValueError("the host marker changed; the disposable write check failed")
+                raise ValueError(
+                    "the host marker changed; the disposable write check failed"
+                )
     print("Verified a disposable home write and deletion under the FUSE root.")
 
 
@@ -125,7 +161,10 @@ def main() -> int:
     try:
         probe(args.bwrap, args.fuse_overlayfs, args.fusermount)
     except subprocess.CalledProcessError as error:
-        print(f"eph FUSE probe: subprocess exited with status {error.returncode}", file=sys.stderr)
+        print(
+            f"eph FUSE probe: subprocess exited with status {error.returncode}",
+            file=sys.stderr,
+        )
         return 1
     except (OSError, ValueError) as error:
         print(f"eph FUSE probe: {error}", file=sys.stderr)

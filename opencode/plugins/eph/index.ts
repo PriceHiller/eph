@@ -20,13 +20,18 @@ interface ToolDefinition {
   input: Record<string, unknown>;
   options: { permission: string; codemode: boolean };
   output: Record<string, unknown>;
-  execute(input: { argv: unknown }, context: ToolCallContext): ReturnType<typeof run>;
+  execute(
+    input: { argv: unknown },
+    context: ToolCallContext,
+  ): ReturnType<typeof run>;
 }
 
 interface PluginContext {
   location: { directory: string };
   tool: {
-    transform(register: (editor: { add(tool: ToolDefinition): void }) => void): Promise<unknown>;
+    transform(
+      register: (editor: { add(tool: ToolDefinition): void }) => void,
+    ): Promise<unknown>;
   };
   permission: {
     assert(check: {
@@ -78,10 +83,24 @@ export default {
         output: {
           type: "object",
           properties: {
-            output: { type: "string", description: "Combined stdout and stderr, or a notice for long output." },
-            exitCode: { type: ["integer", "null"], description: "Process exit code, or null if ended by a signal." },
-            signal: { type: "string", description: "Signal that ended the command, if any." },
-            outputPath: { type: "string", description: "Readable log path when output is too long to show inline." },
+            output: {
+              type: "string",
+              description:
+                "Combined stdout and stderr, or a notice for long output.",
+            },
+            exitCode: {
+              type: ["integer", "null"],
+              description: "Process exit code, or null if ended by a signal.",
+            },
+            signal: {
+              type: "string",
+              description: "Signal that ended the command, if any.",
+            },
+            outputPath: {
+              type: "string",
+              description:
+                "Readable log path when output is too long to show inline.",
+            },
           },
           required: ["output", "exitCode"],
           additionalProperties: false,
@@ -99,20 +118,26 @@ export default {
           await ctx.permission.assert({
             sessionID: context.sessionID,
             agent: context.agent,
-            source: { type: "tool", messageID: context.messageID, id: context.id },
+            source: {
+              type: "tool",
+              messageID: context.messageID,
+              id: context.id,
+            },
             action: "eph",
             resources: ["*"],
             save: ["*"],
           });
 
-          const executable = await realpath(launcher).catch((error: unknown) => {
-            if (hasErrorCode(error, "ENOENT")) {
-              throw new Error(
-                "eph is not installed for OpenCode; activate the Home Manager launcher",
-              );
-            }
-            throw error;
-          });
+          const executable = await realpath(launcher).catch(
+            (error: unknown) => {
+              if (hasErrorCode(error, "ENOENT")) {
+                throw new Error(
+                  "eph is not installed for OpenCode; activate the Home Manager launcher",
+                );
+              }
+              throw error;
+            },
+          );
           if (!/^\/nix\/store\/[^/]+-eph-[^/]+\/bin\/eph$/.test(executable)) {
             throw new Error(
               "OpenCode's eph launcher does not resolve to the packaged Nix store executable",

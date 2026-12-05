@@ -28,12 +28,19 @@ export async function run(
     try {
       let size = 0;
       let capped = false;
-      const result = await execute(executable, argv, cwd, signal, timeout, async (chunk) => {
-        const kept = Math.min(chunk.length, logBytes - size);
-        if (kept > 0) await file.writeFile(chunk.subarray(0, kept));
-        size += kept;
-        capped ||= kept < chunk.length;
-      }).catch((error: unknown) => {
+      const result = await execute(
+        executable,
+        argv,
+        cwd,
+        signal,
+        timeout,
+        async (chunk) => {
+          const kept = Math.min(chunk.length, logBytes - size);
+          if (kept > 0) await file.writeFile(chunk.subarray(0, kept));
+          size += kept;
+          capped ||= kept < chunk.length;
+        },
+      ).catch((error: unknown) => {
         if (hasErrorCode(error, "E2BIG")) {
           throw new Error(
             "eph could not start: the arguments and environment exceed the operating system's exec limits (E2BIG)",
@@ -45,12 +52,18 @@ export async function run(
       const { code, exitSignal } = result;
       const exitNotice = exitSignal
         ? `Exit code: ${128 + constants.signals[exitSignal]} (${exitSignal})`
-        : code !== 0 ? `Exit code: ${code ?? "unknown"}` : undefined;
+        : code !== 0
+          ? `Exit code: ${code ?? "unknown"}`
+          : undefined;
       const format = (text: string, outputPath?: string) => ({
-        content: [{
-          type: "text" as const,
-          text: exitNotice ? `${text}${text.endsWith("\n") ? "" : "\n"}${exitNotice}` : text,
-        }],
+        content: [
+          {
+            type: "text" as const,
+            text: exitNotice
+              ? `${text}${text.endsWith("\n") ? "" : "\n"}${exitNotice}`
+              : text,
+          },
+        ],
         output: {
           output: text,
           exitCode: code,
@@ -68,7 +81,12 @@ export async function run(
       async function read(offset: number): Promise<Buffer> {
         const buffer = Buffer.alloc(size - offset);
         for (let used = 0; used < buffer.length;) {
-          const { bytesRead } = await file.read(buffer, used, buffer.length - used, offset + used);
+          const { bytesRead } = await file.read(
+            buffer,
+            used,
+            buffer.length - used,
+            offset + used,
+          );
           if (bytesRead === 0) return buffer.subarray(0, used);
           used += bytesRead;
         }
@@ -77,7 +95,8 @@ export async function run(
 
       if (size <= inlineBytes) {
         const text = (await read(0)).toString("utf8");
-        if (text.replace(/\n$/, "").split("\n").length <= inlineLines) return format(text);
+        if (text.replace(/\n$/, "").split("\n").length <= inlineLines)
+          return format(text);
       }
       const notice = capped
         ? `Output exceeded the 64 MiB log limit; later output was discarded. Use the read tool to inspect the captured output: ${path}`
@@ -87,7 +106,12 @@ export async function run(
         const tail = await read(Math.max(0, size - tailBytes));
         let start = 0;
         while (start < tail.length && (tail[start]! & 0xc0) === 0x80) start++;
-        const excerpt = tail.toString("utf8", start).replace(/\n$/, "").split("\n").slice(-tailLines).join("\n");
+        const excerpt = tail
+          .toString("utf8", start)
+          .replace(/\n$/, "")
+          .split("\n")
+          .slice(-tailLines)
+          .join("\n");
         message += `\n\nTail of ${capped ? "captured " : ""}output:\n${excerpt}`;
       }
       await file.close();
@@ -117,12 +141,16 @@ function execute(
   return new Promise((resolve, reject) => {
     // Share one pipe before exec, without interpolating any command arguments.
     // Use /dev/null for stdin so programs can reopen it through /dev/stdin.
-    const child = spawn("/bin/sh", ["-c", 'exec "$@" 2>&1', "eph", executable, "--", ...argv], {
-      cwd,
-      shell: false,
-      detached: true,
-      stdio: ["ignore", "pipe", "inherit"],
-    });
+    const child = spawn(
+      "/bin/sh",
+      ["-c", 'exec "$@" 2>&1', "eph", executable, "--", ...argv],
+      {
+        cwd,
+        shell: false,
+        detached: true,
+        stdio: ["ignore", "pipe", "inherit"],
+      },
+    );
     let failure: unknown;
     const abort = () => stop(new Error("eph cancelled"));
     const timer = setTimeout(() => stop(new Error("eph timed out")), timeout);
@@ -159,5 +187,10 @@ function execute(
 }
 
 export function hasErrorCode(error: unknown, code: string): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === code;
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    error.code === code
+  );
 }
