@@ -15,7 +15,7 @@ async function workspace(t: TestContext): Promise<string> {
   return cwd;
 }
 
-test("passes literal argv with the trusted cwd and closed piped stdin", async (t) => {
+test("passes literal argv with the trusted cwd and noninteractive stdin", async (t) => {
   const cwd = await workspace(t);
   const script = join(cwd, "helper.mjs");
   await writeFile(script, `
@@ -37,6 +37,17 @@ test("passes literal argv with the trusted cwd and closed piped stdin", async (t
   assert.equal(result.output.exitCode, 7);
   assert.equal(result.metadata.exit, 7);
   assert.deepEqual(result.content, [{ type: "text", text: `${result.output.output}Exit code: 7` }]);
+});
+
+test("can reopen /dev/stdin and read EOF", async (t) => {
+  const cwd = await workspace(t);
+  const script = join(cwd, "helper.mjs");
+  await writeFile(script, `
+    import { readFileSync } from "node:fs";
+    process.stdout.write(readFileSync("/dev/stdin"));
+  `);
+  const result = await run(process.execPath, [script], cwd, new AbortController().signal);
+  assert.deepEqual(result.output, { output: "(no output)", exitCode: 0 });
 });
 
 test("captures stdout and stderr in write order without adding separators", async (t) => {
@@ -168,7 +179,7 @@ test("packaged eph runs with disposable workspace writes", { skip: !launcher }, 
   await writeFile(file, "original");
   const result = await run(
     launcher,
-    ["/bin/sh", "-c", "read -r line && exit 101; printf '%s' \"$1\" > marker; cat marker", "_", "literal $()"],
+    ["/bin/sh", "-c", "cat /dev/stdin || exit 101; printf '%s' \"$1\" > marker; cat marker", "_", "literal $()"],
     cwd,
     new AbortController().signal,
   );

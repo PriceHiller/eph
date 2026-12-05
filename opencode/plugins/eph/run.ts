@@ -116,11 +116,12 @@ function execute(
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
     // Share one pipe before exec, without interpolating any command arguments.
+    // Use /dev/null for stdin so programs can reopen it through /dev/stdin.
     const child = spawn("/bin/sh", ["-c", 'exec "$@" 2>&1', "eph", executable, "--", ...argv], {
       cwd,
       shell: false,
       detached: true,
-      stdio: ["pipe", "pipe", "inherit"],
+      stdio: ["ignore", "pipe", "inherit"],
     });
     let failure: unknown;
     const abort = () => stop(new Error("eph cancelled"));
@@ -140,9 +141,6 @@ function execute(
     }
 
     child.on("error", (error) => stop(error));
-    child.stdin.on("error", (error) => {
-      if (!hasErrorCode(error, "EPIPE")) stop(error);
-    });
     const outputDone = (async () => {
       for await (const chunk of child.stdout) await write(chunk);
     })().catch(stop);
@@ -156,7 +154,6 @@ function execute(
       }
       resolve({ code, exitSignal });
     });
-    child.stdin.end();
     signal.addEventListener("abort", abort, { once: true });
   });
 }

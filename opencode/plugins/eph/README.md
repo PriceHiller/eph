@@ -7,9 +7,10 @@ resolves the Home Manager link to the packaged Nix executable and takes the
 working directory from OpenCode's active Location, not from the tool input.
 It uses a fixed shell wrapper to merge stdout and stderr before executing the
 launcher. Arguments are passed literally, not evaluated by the shell. The
-launcher inherits the OpenCode server's environment. Standard input is closed,
-and runs stop on cancellation or after five minutes. Output is captured through
-a pipe, not a terminal.
+launcher inherits the OpenCode server's environment. Standard input comes from
+`/dev/null`: it can be reopened through `/dev/stdin` and returns EOF. For input
+data, use a shell inside `eph` to pipe or redirect it. Runs stop on cancellation
+or after five minutes. Output is captured through a pipe, not a terminal.
 
 Combined output streams to a private temporary file. Results up to 32 KiB and
 2,000 lines are returned inline; longer results give the agent a path to read.

@@ -23,6 +23,7 @@ def check_eph(
         ("inherited environment and pinned Bubblewrap", "environment.py"),
         ("nested user namespaces are allowed", "namespaces.py"),
         ("socket creation is blocked without the relay", "sockets.py"),
+        ("relay policy allows renames but only the relay socket", "relay_policy.py"),
         ("unsafe workspace is rejected before launch", "unsafe_workspace.py"),
     )
     for name, script in cases:
