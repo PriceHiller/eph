@@ -1,9 +1,13 @@
-"""Run a command offline with disposable home and workspace writes."""
+"""Run commands offline in workspace-scoped filesystem sessions."""
 
 import errno
+import fcntl
+import hashlib
 import os
 import platform
 import pwd
+import re
+import shutil
 import socket
 import stat
 import struct
@@ -17,6 +21,11 @@ BWRAP = str(LIBEXEC / "bwrap")
 ALLOW_NIX_RELAY = str(LIBEXEC / "allow-nix-relay")
 HOST_RELAY = "/run/nix-daemon-relay/socket"
 SANDBOX_RELAY = "/nix/var/nix/daemon-socket/socket"
+SESSION_ROOT = Path(f"/var/tmp/eph-{os.getuid()}")
+USAGE = """usage: eph session use ID -- command [args...]
+       eph session list
+       eph session reset ID
+       eph session destroy ID"""
 
 
 def workspace_for(cwd: Path, home: Path) -> Path:
@@ -31,6 +40,82 @@ def workspace_for(cwd: Path, home: Path) -> Path:
 
 def overlaps(a: Path, b: Path) -> bool:
     return a == b or a in b.parents or b in a.parents
+
+
+def session_root() -> Path:
+    home = Path(pwd.getpwuid(os.getuid()).pw_dir).resolve(strict=True)
+    workspace = workspace_for(Path.cwd(), home)
+    key = hashlib.sha256(os.fsencode(home) + b"\0" + os.fsencode(workspace)).hexdigest()
+    root = SESSION_ROOT / key
+    for directory in (SESSION_ROOT, root):
+        directory.mkdir(mode=0o700, exist_ok=True)
+        info = directory.lstat()
+        if (
+            not stat.S_ISDIR(info.st_mode)
+            or info.st_uid != os.getuid()
+            or stat.S_IMODE(info.st_mode) != 0o700
+        ):
+            raise ValueError(f"unsafe session directory: {directory}")
+    return root
+
+
+def remove_session(session: Path) -> None:
+    # Commands may have left read-only directories in the upper layer.
+    for parent, children, _ in os.walk(session):
+        for child in children:
+            path = Path(parent) / child
+            if not path.is_symlink():
+                path.chmod(0o700)
+    shutil.rmtree(session)
+
+
+def session_command(args: list[str]) -> int:
+    if args == ["--help"]:
+        print(USAGE)
+        return 0
+    command = []
+    match args:
+        case ["list"]:
+            for entry in sorted(session_root().iterdir()):
+                if not entry.name.startswith(".") and entry.is_dir():
+                    print(entry.name)
+            return 0
+        case ["reset" | "destroy", name]:
+            pass
+        case ["use", name, "--", first, *rest] if first:
+            command = [first, *rest]
+        case _:
+            print(USAGE, file=sys.stderr)
+            return 2
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", name):
+        print("eph: invalid session ID", file=sys.stderr)
+        return 2
+
+    root = session_root()
+    session = root / name
+    if not command and not session.is_dir():
+        raise ValueError(f"unknown session: {name}")
+    lock_path = root / f".{name}.lock"
+    with lock_path.open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError(f"session is busy: {name}") from None
+        # Destroy may have replaced the session between open and flock.
+        if not os.path.samestat(os.fstat(lock.fileno()), lock_path.stat()):
+            raise ValueError(f"session changed: {name}")
+        if command:
+            session.mkdir(mode=0o700, exist_ok=True)
+        if not stat.S_ISDIR(session.lstat().st_mode):
+            raise ValueError(f"unsafe session directory: {session}")
+        if command:
+            run(command, session, lock.fileno())
+        remove_session(session)
+        if args[0] == "reset":
+            session.mkdir(mode=0o700)
+        else:
+            lock_path.unlink()
+    return 0
 
 
 def socket_filter(*, allow_unix: bool) -> int:
@@ -89,9 +174,7 @@ def nix_relay_available() -> bool:
     return True
 
 
-def run(command: list[str]) -> NoReturn:
-    if os.geteuid() == 0:
-        raise ValueError("do not run eph as root")
+def run(command: list[str], session: Path, lock_fd: int) -> NoReturn:
     if platform.machine() not in ("x86_64", "aarch64"):
         raise ValueError("no seccomp filter for this architecture")
 
@@ -111,6 +194,8 @@ def run(command: list[str]) -> NoReturn:
             raise ValueError(f"workspace overlaps home or covers {temp}: {workspace}")
         overlays.append(workspace)
     for path in overlays:
+        if overlaps(path, SESSION_ROOT):
+            raise ValueError(f"overlay overlaps session storage: {path}")
         if any(overlaps(path, p) for p in reserved):
             raise ValueError(f"overlay overlaps a reserved path: {path}")
         if os.statvfs(path).f_flag & os.ST_NOEXEC:
@@ -144,9 +229,17 @@ def run(command: list[str]) -> NoReturn:
         "--tmpfs",
         str(temp),
     ]
+    mounts.extend(("--tmpfs", str(SESSION_ROOT)))
+    os.set_inheritable(lock_fd, True)
+    mounts.extend(("--sync-fd", str(lock_fd)))
     # Mount the overlays after /tmp so a workspace under host /tmp is visible.
-    for path in overlays:
-        mounts.extend(("--overlay-src", str(path), "--tmp-overlay", str(path)))
+    for index, path in enumerate(overlays):
+        mounts.extend(("--overlay-src", str(path)))
+        upper = session / f"upper-{index}"
+        work = session / f"work-{index}"
+        upper.mkdir(exist_ok=True)
+        work.mkdir(exist_ok=True)
+        mounts.extend(("--overlay", str(upper), str(work), str(path)))
 
     nix_env: list[str] = []
     allow_unix = unix_socket_isolation_supported()
@@ -170,7 +263,7 @@ def run(command: list[str]) -> NoReturn:
     filter_fd = socket_filter(allow_unix=allow_unix)
     for name in os.listdir("/proc/self/fd"):
         fd = int(name)
-        if fd > 2 and fd != filter_fd:
+        if fd > 2 and fd not in (filter_fd, lock_fd):
             try:
                 os.close(fd)
             except OSError as error:
@@ -222,19 +315,16 @@ def run(command: list[str]) -> NoReturn:
 
 def main() -> int:
     command = sys.argv[1:]
-    if command == ["--help"] or not command:
-        print(
-            "usage: eph [--] command [args...]",
-            file=sys.stdout if command else sys.stderr,
-        )
-        return 0 if command else 2
-    if command[0] == "--":
-        command = command[1:]
-    if not command:
-        print("eph: missing command", file=sys.stderr)
+    if command == ["--help"]:
+        print(USAGE)
+        return 0
+    if not command or command[0] != "session":
+        print(USAGE, file=sys.stderr)
         return 2
     try:
-        run(command)
+        if os.geteuid() == 0:
+            raise ValueError("do not run eph as root")
+        return session_command(command[1:])
     except (OSError, ValueError) as error:
         print(f"eph: {error}", file=sys.stderr)
         return 1

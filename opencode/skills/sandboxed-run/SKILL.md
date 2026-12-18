@@ -3,17 +3,23 @@ name: Sandboxed Run
 description: Run local checks, tests, builds, and formatting previews with the eph tool. Covers literal arguments, shell syntax inside the sandbox, and when to request host approval.
 ---
 
-Use the dedicated `eph` tool from the active OpenCode workspace. Pass the
-executable first, followed by one string per argument:
+Use the dedicated `eph` tool from the active OpenCode workspace. Choose a
+short session ID for your task. Pass the executable first in `argv`:
 
 ```json
-{ "argv": ["python3", "-m", "json.tool", "config.json"] }
+{
+  "action": "use",
+  "id": "check",
+  "argv": ["python3", "-m", "json.tool", "config.json"]
+}
 ```
 
 If you need pipes or redirection, run a shell **inside** `eph`:
 
 ```json
 {
+  "action": "use",
+  "id": "check",
   "argv": [
     "sh",
     "-c",
@@ -25,8 +31,13 @@ If you need pipes or redirection, run a shell **inside** `eph`:
 ```
 
 Pass variable values as separate arguments rather than interpolating them into
-the shell script. Scratch files and workspace changes disappear when the call
-ends, so read any output you need before exiting.
+the shell script. Reuse the same ID for related calls, one at a time. Use
+different IDs for parallel work. Home and workspace changes persist even
+after failure and can hide host edits. `/tmp` and processes are fresh each call.
+
+List sessions with `{"action":"list"}`. To discard your task's changes,
+use `{"action":"reset","id":"check"}` or remove the session with
+`{"action":"destroy","id":"check"}`. Only clean up sessions you created.
 
 Check the exit status and combined stdout/stderr. For long output, inspect the
 returned log path with the read tool as needed. If the command needs direct

@@ -143,7 +143,7 @@ function execute(
     // Use /dev/null for stdin so programs can reopen it through /dev/stdin.
     const child = spawn(
       "/bin/sh",
-      ["-c", 'exec "$@" 2>&1', "eph", executable, "--", ...argv],
+      ["-c", 'exec "$@" 2>&1', "eph", executable, ...argv],
       {
         cwd,
         shell: false,

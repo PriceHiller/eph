@@ -19,7 +19,8 @@ def check_eph(
     machine.wait_for_unit("multi-user.target")
     scripts = PurePosixPath(guest_scripts)
     cases = (
-        ("disposable writes, read-only system, and private tmp", "filesystem.py"),
+        ("isolated writes, read-only system, and private tmp", "filesystem.py"),
+        ("workspace-scoped filesystem sessions", "sessions.py"),
         ("inherited environment and pinned Bubblewrap", "environment.py"),
         ("nested user namespaces are allowed", "namespaces.py"),
         ("loopback and Unix socket isolation without the relay", "sockets.py"),

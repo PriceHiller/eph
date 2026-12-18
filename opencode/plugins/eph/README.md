@@ -1,9 +1,19 @@
 # `eph` for OpenCode
 
 OpenCode discovers this server plugin in the global `plugins/` directory.
-After Home Manager activates `opencode/eph-launcher`, use `eph` with an
-argument array such as `{"argv":["git","status","--short"]}`. The plugin
-resolves the Home Manager link to the packaged Nix executable and takes the
+After Home Manager activates `opencode/eph-launcher`, use the `eph` tool:
+
+| Task                      | Input                                                   |
+| ------------------------- | ------------------------------------------------------- |
+| Create or reuse a session | `{"action":"use","id":"build","argv":["cargo","test"]}` |
+| List workspace sessions   | `{"action":"list"}`                                     |
+| Clear changes             | `{"action":"reset","id":"build"}`                       |
+| Remove a session          | `{"action":"destroy","id":"build"}`                     |
+
+IDs are shared with the CLI and independent of OpenCode conversations.
+Reuse one ID for sequential commands and separate IDs for parallel work.
+
+The plugin resolves the Home Manager link to the packaged Nix executable and takes the
 working directory from OpenCode's active Location, not from the tool input.
 It uses a fixed shell wrapper to merge stdout and stderr before executing the
 launcher. Arguments are passed literally, not evaluated by the shell. The
@@ -22,7 +32,8 @@ was discarded. Retained logs are scheduled for removal after 24 hours while
 the OpenCode server stays running.
 
 The workspace is readable inside `eph`; OpenCode's per-file `read` rules
-are not applied to commands inside the sandbox. Writes there are disposable.
+are not applied to commands inside the sandbox. Home and workspace writes
+persist in that session and can hide host edits. `/tmp` is fresh each call.
 Use the regular host tools for persistent edits and networked commands.
 
 The final wildcard `shell` rule in `opencode.json` intentionally supersedes

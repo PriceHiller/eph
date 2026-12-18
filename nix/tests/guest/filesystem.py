@@ -50,6 +50,10 @@ def check_filesystem(launcher: str) -> None:
         _ = subprocess.run(
             [
                 launcher,
+                "session",
+                "use",
+                "filesystem",
+                "--",
                 sys.executable,
                 __file__,
                 "--inside",

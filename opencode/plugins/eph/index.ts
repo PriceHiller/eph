@@ -14,6 +14,12 @@ interface ToolCallContext {
   id: string;
 }
 
+interface SessionInput {
+  action?: unknown;
+  id?: unknown;
+  argv?: unknown;
+}
+
 interface ToolDefinition {
   name: string;
   description: string;
@@ -21,7 +27,7 @@ interface ToolDefinition {
   options: { permission: string; codemode: boolean };
   output: Record<string, unknown>;
   execute(
-    input: { argv: unknown },
+    input: SessionInput,
     context: ToolCallContext,
   ): ReturnType<typeof run>;
 }
@@ -53,6 +59,29 @@ function isArgv(value: unknown): value is string[] {
   return value[0] !== "";
 }
 
+const sessionId = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
+
+export function sessionArgs({ action, id, argv }: SessionInput): string[] {
+  if (action === "list") {
+    if (id !== undefined || argv !== undefined)
+      throw new Error("list takes neither id nor argv");
+    return ["session", "list"];
+  }
+  if (action !== "use" && action !== "reset" && action !== "destroy")
+    throw new Error("eph requires action: use, list, reset or destroy");
+  if (typeof id !== "string" || !sessionId.test(id))
+    throw new Error(`${action} requires a valid session id, e.g. "build"`);
+  if (action === "use") {
+    if (!isArgv(argv))
+      throw new Error(
+        "use requires a nonempty executable and an argv array of strings without NUL bytes",
+      );
+    return ["session", action, id, "--", ...argv];
+  }
+  if (argv !== undefined) throw new Error(`${action} takes no argv`);
+  return ["session", action, id];
+}
+
 export default {
   id: "opencode-eph",
   async setup(ctx: PluginContext) {
@@ -60,24 +89,36 @@ export default {
       editor.add({
         name: "eph",
         description:
-          "Run one command in the current workspace's disposable offline sandbox. " +
-          "Use an argv array with the executable first; arguments are literal, not host shell syntax. " +
-          "Home, workspace, and /tmp writes are discarded. Other host paths are generally read-only, " +
-          "not hidden. Direct network access is blocked. Use the dedicated eph tool by default for " +
+          'Run a command in a named offline sandbox: {"action":"use","id":"build","argv":["cargo","test"]}. ' +
+          "Reuse the same id for related commands, one at a time. Home and workspace writes persist " +
+          "in the session and can hide host edits. /tmp and processes are fresh each call. " +
+          "Other host paths are generally readable. Direct external networking is blocked. Use eph by default for " +
           "local checks, tests, builds, and formatting previews. Don't invoke eph through the host shell " +
           "or retry a command there without approval. Use the regular edit tools for intentional changes.",
         input: {
           type: "object",
           properties: {
+            action: {
+              type: "string",
+              enum: ["use", "list", "reset", "destroy"],
+              description:
+                "use: create or reuse a session and run argv. list: show IDs, no other fields. reset: clear changes. destroy: remove session.",
+            },
+            id: {
+              type: "string",
+              pattern: sessionId.source,
+              description:
+                "Workspace-local session name, e.g. build. Required except for list.",
+            },
             argv: {
               type: "array",
               minItems: 1,
               items: { type: "string" },
               description:
-                'Executable followed by its arguments, e.g. ["git", "status", "--short"].',
+                'Only for use: executable and literal arguments, e.g. ["git","status"]. Omit eph and session flags.',
             },
           },
-          required: ["argv"],
+          required: ["action"],
           additionalProperties: false,
         },
         output: {
@@ -106,14 +147,10 @@ export default {
           additionalProperties: false,
         },
         options: { permission: "eph", codemode: false },
-        async execute({ argv }, context) {
+        async execute(input, context) {
           const { signal } = context;
           signal.throwIfAborted();
-          if (!isArgv(argv)) {
-            throw new Error(
-              "eph requires a nonempty executable and an argv array of strings without NUL bytes",
-            );
-          }
+          const argv = sessionArgs(input);
 
           await ctx.permission.assert({
             sessionID: context.sessionID,

@@ -69,6 +69,10 @@ def run_test(launcher: Path) -> None:
         _ = subprocess.run(
             [
                 launcher,
+                "session",
+                "use",
+                "sockets",
+                "--",
                 sys.executable,
                 __file__,
                 "--inside",

@@ -10,14 +10,26 @@ import {
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
-import plugin from "./index.ts";
+import plugin, { sessionArgs } from "./index.ts";
 import { run } from "./run.ts";
 
 const limit = 32 * 1024;
 
-async function workspace(t: TestContext): Promise<string> {
+async function workspace(t: TestContext, launcher?: string): Promise<string> {
   await mkdir("/tmp/opencode", { recursive: true });
   const cwd = await mkdtemp("/tmp/opencode/eph-test-");
+  if (launcher) {
+    t.after(async () => {
+      const args = sessionArgs({ action: "destroy", id: "test" });
+      const result = await run(
+        launcher,
+        args,
+        cwd,
+        new AbortController().signal,
+      );
+      assert.equal(result.output.exitCode, 0, result.output.output);
+    });
+  }
   t.after(() => rm(cwd, { recursive: true, force: true }));
   return cwd;
 }
@@ -237,6 +249,30 @@ test("fails closed on launcher startup errors", async (t) => {
   assert.ok(result.output.output.includes(missing));
 });
 
+test("maps session actions to literal launcher arguments", () => {
+  const argv = ["printf", "--", "a b", "", "$(literal)"];
+  assert.deepEqual(sessionArgs({ action: "use", id: "list", argv }), [
+    "session",
+    "use",
+    "list",
+    "--",
+    ...argv,
+  ]);
+  assert.deepEqual(sessionArgs({ action: "list" }), ["session", "list"]);
+  for (const action of ["reset", "destroy"]) {
+    assert.deepEqual(sessionArgs({ action, id: "a" }), [
+      "session",
+      action,
+      "a",
+    ]);
+    assert.throws(() => sessionArgs({ action, id: "a", argv }));
+  }
+  assert.throws(() => sessionArgs({ action: "list", id: "a" }));
+  assert.throws(() => sessionArgs({ action: "use", argv }));
+  assert.throws(() => sessionArgs({ action: "use", id: "../a", argv }));
+  assert.throws(() => sessionArgs({ action: "use", id: "a" }));
+});
+
 test("validates argv and enforces the eph permission before launch", async () => {
   type PluginContext = Parameters<typeof plugin.setup>[0];
   type Editor = Parameters<
@@ -274,13 +310,15 @@ test("validates argv and enforces the eph permission before launch", async () =>
     id: "c",
   };
   assert.equal(tool.options.permission, "eph");
+  const use = { action: "use", id: "test" };
+  await assert.rejects(tool.execute({ argv: ["pwd"] }, context), /action/);
   await assert.rejects(
-    tool.execute({ argv: ["printf", "invalid\0"] }, context),
+    tool.execute({ ...use, argv: ["printf", "invalid\0"] }, context),
     /without NUL bytes/,
   );
   assert.deepEqual(checks, []);
   await assert.rejects(
-    tool.execute({ argv: ["pwd"] }, context),
+    tool.execute({ ...use, argv: ["pwd"] }, context),
     /permission denied/,
   );
   assert.equal(checks.length, 1);
@@ -288,12 +326,15 @@ test("validates argv and enforces the eph permission before launch", async () =>
   assert.equal(checks[0]?.sessionID, "s");
   // Neither the former argument count nor byte cap should block permission checks.
   await assert.rejects(
-    tool.execute({ argv: ["printf", ...Array(150).fill("x")] }, context),
+    tool.execute(
+      { ...use, argv: ["printf", ...Array(150).fill("x")] },
+      context,
+    ),
     /permission denied/,
   );
   assert.equal(checks.length, 2);
   await assert.rejects(
-    tool.execute({ argv: ["printf", "x".repeat(40 * 1024)] }, context),
+    tool.execute({ ...use, argv: ["printf", "x".repeat(40 * 1024)] }, context),
     /permission denied/,
   );
   assert.equal(checks.length, 3);
@@ -313,27 +354,31 @@ test("reports the operating system's argument limit when spawning fails", async 
 });
 
 const launcher = process.env.EPH_TEST_LAUNCHER;
+function packagedSession(executable: string, cwd: string) {
+  const signal = new AbortController().signal;
+  const id = "test";
+  return (argv: string[]) =>
+    run(executable, sessionArgs({ action: "use", id, argv }), cwd, signal);
+}
+
 test(
-  "packaged eph runs with disposable workspace writes",
+  "packaged eph retains workspace writes only in the session",
   { skip: !launcher },
   async (t) => {
     assert.ok(launcher);
-    const cwd = await workspace(t);
+    const cwd = await workspace(t, launcher);
     const file = join(cwd, "marker");
     await writeFile(file, "original");
-    const result = await run(
-      launcher,
-      [
-        "/bin/sh",
-        "-c",
-        "cat /dev/stdin || exit 101; printf '%s' \"$1\" > marker; cat marker",
-        "_",
-        "literal $()",
-      ],
-      cwd,
-      new AbortController().signal,
-    );
+    const use = packagedSession(launcher, cwd);
+    const result = await use([
+      "/bin/sh",
+      "-c",
+      "cat /dev/stdin || exit 101; printf '%s' \"$1\" > marker; cat marker",
+      "_",
+      "literal $()",
+    ]);
     assert.deepEqual(result.output, { output: "literal $()", exitCode: 0 });
+    assert.deepEqual((await use(["cat", "marker"])).output, result.output);
     assert.equal(await readFile(file, "utf8"), "original");
   },
 );
@@ -343,13 +388,16 @@ test(
   { skip: !launcher },
   async (t) => {
     assert.ok(launcher);
-    const cwd = await workspace(t);
-    const result = await run(
-      launcher,
-      ["unshare", "--user", "--", "/bin/sh", "-c", "printf nested"],
-      cwd,
-      new AbortController().signal,
-    );
+    const cwd = await workspace(t, launcher);
+    const use = packagedSession(launcher, cwd);
+    const result = await use([
+      "unshare",
+      "--user",
+      "--",
+      "/bin/sh",
+      "-c",
+      "printf nested",
+    ]);
     assert.deepEqual(result.output, { output: "nested", exitCode: 0 });
   },
 );
@@ -359,18 +407,17 @@ test(
   { skip: !launcher },
   async (t) => {
     assert.ok(launcher);
-    const cwd = await workspace(t);
+    const cwd = await workspace(t, launcher);
     const home = await mkdtemp(join(homedir(), ".eph-test-"));
     t.after(() => rm(home, { recursive: true, force: true }));
     const marker = join(home, "marker");
     await writeFile(marker, "original");
     const hostTemp = await workspace(t);
-    const result = await run(
-      launcher,
-      [
-        "/bin/sh",
-        "-ec",
-        `
+    const use = packagedSession(launcher, cwd);
+    const result = await use([
+      "/bin/sh",
+      "-ec",
+      `
       case "$1" in "$HOME"/*) ;; *) exit 2;; esac
       test "$(cat "$1")" = original
       printf changed > "$1"
@@ -384,13 +431,10 @@ test(
       awk '$5 == "/" && $6 ~ /^ro(,|$)/ { found = 1 } END { exit !found }' /proc/self/mountinfo
       printf ok
     `,
-        "_",
-        marker,
-        hostTemp,
-      ],
-      cwd,
-      new AbortController().signal,
-    );
+      "_",
+      marker,
+      hostTemp,
+    ]);
     assert.deepEqual(result.output, { output: "ok", exitCode: 0 });
     assert.equal(await readFile(marker, "utf8"), "original");
     await assert.rejects(readFile(join(hostTemp, "sandbox-file")), {

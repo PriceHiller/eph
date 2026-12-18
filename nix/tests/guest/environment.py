@@ -18,7 +18,7 @@ def check_environment(launcher: Path, home: Path) -> None:
         _ = shutil.copyfile(Path(__file__).with_name(name + ".sh"), executable)
         executable.chmod(0o755)
     _ = subprocess.run(
-        [launcher, sys.executable, __file__],
+        [launcher, "session", "use", "env", "--", sys.executable, __file__],
         cwd=home,
         env={
             **os.environ,
