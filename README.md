@@ -1,6 +1,7 @@
 # Eph
 
-Run commands on NixOS with your usual tools and no direct network access.
+Run commands on NixOS with your usual tools and no direct external network
+access. Each invocation has its own IPv4 and IPv6 loopback interface.
 Writes to `$HOME`, the current workspace, and a fresh `/tmp` are discarded.
 Other host paths are generally read-only. **Eph is not a confidentiality
 boundary:** commands can read visible host files and inherit your environment.

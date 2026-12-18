@@ -50,20 +50,17 @@ def socket_filter(*, allow_unix: bool) -> int:
         (0x45, 0, 1, 1 << 30),  # Reject the x32 syscall bit.
         (0x06, 0, 0, kill),
     ]
-    if allow_unix:
-        program.extend(
-            (
-                (0x15, 0, 4, socket_nr),
-                (0x20, 0, 0, 16),  # Low word of args[0] (socket family).
-                (0x15, 1, 0, socket.AF_UNIX),
-                (0x06, 0, 0, deny),
-                (0x20, 0, 0, 0),  # Restore syscall number.
-            )
-        )
-    else:
-        program.extend(((0x15, 0, 1, socket_nr), (0x06, 0, 0, deny)))
     for syscall in (425, 426, 427):  # io_uring_{setup,enter,register}
         program.extend(((0x15, 0, 1, syscall), (0x06, 0, 0, deny)))
+    # Bubblewrap's private network namespace has only loopback.
+    families = [socket.AF_INET, socket.AF_INET6]
+    if allow_unix:
+        families.append(socket.AF_UNIX)
+    program.append((0x15, 0, len(families) + 2, socket_nr))
+    program.append((0x20, 0, 0, 16))  # Low word of args[0] (socket family).
+    for index, family in enumerate(families):
+        program.append((0x15, len(families) - index, 0, family))
+    program.append((0x06, 0, 0, deny))
     program.append((0x06, 0, 0, 0x7FFF0000))  # Allow everything else.
 
     fd = os.memfd_create("eph-seccomp")

@@ -22,7 +22,7 @@ def check_eph(
         ("disposable writes, read-only system, and private tmp", "filesystem.py"),
         ("inherited environment and pinned Bubblewrap", "environment.py"),
         ("nested user namespaces are allowed", "namespaces.py"),
-        ("socket creation is blocked without the relay", "sockets.py"),
+        ("IPv4 and IPv6 loopback work in isolation", "sockets.py"),
         ("relay policy allows renames but only the relay socket", "relay_policy.py"),
         ("unsafe workspace is rejected before launch", "unsafe_workspace.py"),
     )

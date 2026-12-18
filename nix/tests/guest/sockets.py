@@ -1,4 +1,4 @@
-"""Check that Eph blocks socket creation when the relay is disabled."""
+"""Check loopback connectivity and socket isolation without the Nix relay."""
 
 import errno
 import socket
@@ -8,9 +8,24 @@ from pathlib import Path
 
 
 def check_sockets() -> None:
-    for family in (socket.AF_INET, socket.AF_UNIX):
+    for family, local, external in (
+        (socket.AF_INET, "127.0.0.1", "192.0.2.1"),
+        (socket.AF_INET6, "::1", "2001:db8::1"),
+    ):
+        with socket.socket(family) as server, socket.socket(family) as client:
+            server.bind((local, 0))
+            server.listen()
+            client.settimeout(5)
+            client.connect(server.getsockname())
+            with server.accept()[0] as peer:
+                peer.sendall(b"x")
+                assert client.recv(1) == b"x"
+        with socket.socket(family, socket.SOCK_DGRAM) as udp:
+            assert udp.connect_ex((external, 53)) == errno.ENETUNREACH
+
+    for family in (socket.AF_UNIX, socket.AF_NETLINK):
         try:
-            with socket.socket(family):
+            with socket.socket(family, socket.SOCK_DGRAM):
                 raise AssertionError(f"socket creation allowed: {family}")
         except PermissionError as error:
             assert error.errno == errno.EPERM, error
