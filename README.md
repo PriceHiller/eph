@@ -2,6 +2,10 @@
 
 Run commands on NixOS with your usual tools and no direct external network
 access. Each invocation has its own IPv4 and IPv6 loopback interface.
+On Landlock ABI 9+, commands can also connect to Unix sockets created
+within the same invocation. The optional Nix relay is the only host socket
+allowed. On older kernels, Eph blocks Unix socket creation.
+
 Writes to `$HOME`, the current workspace, and a fresh `/tmp` are discarded.
 Each invocation also gets a private `$XDG_RUNTIME_DIR` at `/run/user/<uid>`.
 Other host paths are generally read-only. **Eph is not a confidentiality

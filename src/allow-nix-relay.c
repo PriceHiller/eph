@@ -9,6 +9,21 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 
+static int allow_relay(int rule_fd, const char *path) {
+  int fd = open(path, O_PATH | O_CLOEXEC | O_NOFOLLOW);
+  struct stat metadata;
+  if (fd < 0 || fstat(fd, &metadata) < 0 || !S_ISSOCK(metadata.st_mode))
+    return -1;
+  struct landlock_path_beneath_attr relay = {
+      .allowed_access = LANDLOCK_ACCESS_FS_RESOLVE_UNIX,
+      .parent_fd = fd,
+  };
+  int result = syscall(SYS_landlock_add_rule, rule_fd,
+                       LANDLOCK_RULE_PATH_BENEATH, &relay, 0);
+  close(fd);
+  return result;
+}
+
 int main(int argc, char **argv) {
   long abi = syscall(SYS_landlock_create_ruleset, NULL, 0,
                      LANDLOCK_CREATE_RULESET_VERSION);
@@ -24,10 +39,12 @@ int main(int argc, char **argv) {
     return 125;
 
   if (abi < 9) {
-    fputs("eph: Nix relay access requires Landlock ABI 9 or newer\n", stderr);
+    fputs("eph: Unix socket isolation requires Landlock ABI 9 or newer\n",
+          stderr);
     return 125;
   }
 
+  /* Sockets created within this domain remain accessible without a rule. */
   struct landlock_ruleset_attr ruleset = {
       .handled_access_fs =
           LANDLOCK_ACCESS_FS_RESOLVE_UNIX | LANDLOCK_ACCESS_FS_REFER,
@@ -36,11 +53,10 @@ int main(int argc, char **argv) {
   int rule_fd =
       (int)syscall(SYS_landlock_create_ruleset, &ruleset, sizeof(ruleset), 0);
   int root_fd = open("/", O_PATH | O_DIRECTORY | O_CLOEXEC);
-  int socket_fd = open(argv[1], O_PATH | O_CLOEXEC | O_NOFOLLOW);
-  struct stat socket_stat;
-  if (rule_fd < 0 || root_fd < 0 || socket_fd < 0 ||
-      fstat(socket_fd, &socket_stat) < 0 || !S_ISSOCK(socket_stat.st_mode)) {
-    fputs("eph: cannot initialize the Nix relay socket policy\n", stderr);
+  if (rule_fd < 0 || root_fd < 0 ||
+      (strcmp(argv[1], "--no-relay") != 0 &&
+       allow_relay(rule_fd, argv[1]) < 0)) {
+    fputs("eph: cannot initialize the Unix socket policy\n", stderr);
     return 125;
   }
 
@@ -50,20 +66,13 @@ int main(int argc, char **argv) {
       .allowed_access = LANDLOCK_ACCESS_FS_REFER,
       .parent_fd = root_fd,
   };
-  struct landlock_path_beneath_attr allow_relay = {
-      .allowed_access = LANDLOCK_ACCESS_FS_RESOLVE_UNIX,
-      .parent_fd = socket_fd,
-  };
   if (syscall(SYS_landlock_add_rule, rule_fd, LANDLOCK_RULE_PATH_BENEATH,
               &allow_refer, 0) < 0 ||
-      syscall(SYS_landlock_add_rule, rule_fd, LANDLOCK_RULE_PATH_BENEATH,
-              &allow_relay, 0) < 0 ||
       prctl(PR_SET_NO_NEW_PRIVS, 1L, 0L, 0L, 0L) < 0 ||
       syscall(SYS_landlock_restrict_self, rule_fd, 0) < 0) {
-    perror("eph: cannot enforce the Nix relay socket policy");
+    perror("eph: cannot enforce the Unix socket policy");
     return 125;
   }
-  close(socket_fd);
   close(root_fd);
   close(rule_fd);
 

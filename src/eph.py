@@ -72,6 +72,13 @@ def socket_filter(*, allow_unix: bool) -> int:
     return fd
 
 
+def unix_socket_isolation_supported() -> bool:
+    probe = subprocess.run([ALLOW_NIX_RELAY, "--supported"], env={}, check=False)
+    if probe.returncode not in (0, 1):
+        raise ValueError("could not determine whether Unix sockets can be isolated")
+    return probe.returncode == 0
+
+
 def nix_relay_available() -> bool:
     try:
         relay = os.lstat(HOST_RELAY)
@@ -79,10 +86,7 @@ def nix_relay_available() -> bool:
         return False
     if not stat.S_ISSOCK(relay.st_mode):
         raise ValueError(f"expected a Unix socket at {HOST_RELAY}")
-    probe = subprocess.run([ALLOW_NIX_RELAY, "--supported"], env={}, check=False)
-    if probe.returncode not in (0, 1):
-        raise ValueError("could not determine whether the Nix relay can be isolated")
-    return probe.returncode == 0
+    return True
 
 
 def run(command: list[str]) -> NoReturn:
@@ -145,7 +149,8 @@ def run(command: list[str]) -> NoReturn:
         mounts.extend(("--overlay-src", str(path), "--tmp-overlay", str(path)))
 
     nix_env: list[str] = []
-    use_nix = nix_relay_available()
+    allow_unix = unix_socket_isolation_supported()
+    use_nix = allow_unix and nix_relay_available()
     if use_nix:
         mounts.extend(
             (
@@ -157,11 +162,12 @@ def run(command: list[str]) -> NoReturn:
             )
         )
         nix_env = ["--setenv", "NIX_REMOTE", "daemon"]
-        # Apply Landlock after Bubblewrap mounts the relay but before any
-        # caller-supplied program can run with AF_UNIX enabled.
-        command = [ALLOW_NIX_RELAY, SANDBOX_RELAY, *command]
+    if allow_unix:
+        # Apply Landlock before any caller-supplied program runs with AF_UNIX.
+        relay = SANDBOX_RELAY if use_nix else "--no-relay"
+        command = [ALLOW_NIX_RELAY, relay, *command]
 
-    filter_fd = socket_filter(allow_unix=use_nix)
+    filter_fd = socket_filter(allow_unix=allow_unix)
     for name in os.listdir("/proc/self/fd"):
         fd = int(name)
         if fd > 2 and fd != filter_fd:
