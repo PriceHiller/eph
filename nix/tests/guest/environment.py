@@ -3,6 +3,7 @@
 import argparse
 import os
 import shutil
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -24,6 +25,7 @@ def check_environment(launcher: Path, home: Path) -> None:
             "PATH": f"{tools}:{os.environ['PATH']}",
             "NIX_CONFIG": "show-trace = true",
             "TMPDIR": "/var/tmp",
+            "XDG_RUNTIME_DIR": str(home),
         },
         check=True,
     )
@@ -32,6 +34,12 @@ def check_environment(launcher: Path, home: Path) -> None:
 def check_sandbox() -> None:
     assert os.environ["NIX_CONFIG"] == "show-trace = true"
     assert os.environ["TMPDIR"] == "/tmp"
+    runtime = Path(os.environ["XDG_RUNTIME_DIR"])
+    assert runtime == Path(f"/run/user/{os.getuid()}")
+    metadata = runtime.stat()
+    assert metadata.st_uid == os.getuid()
+    assert stat.S_IMODE(metadata.st_mode) == 0o700
+    (runtime / "eph-test").touch(exist_ok=False)
     output = subprocess.check_output(["eph-path-test"], text=True)
     assert output.strip() == "caller-path", output
 

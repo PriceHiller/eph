@@ -115,6 +115,7 @@ def run(command: list[str]) -> NoReturn:
     system = Path("/run/current-system").resolve(strict=True)
     if Path("/nix/store") not in system.parents:
         raise ValueError("expected /run/current-system to resolve into /nix/store")
+    runtime_dir = f"/run/user/{user.pw_uid}"
     mounts = [
         "--ro-bind",
         "/",
@@ -127,6 +128,10 @@ def run(command: list[str]) -> NoReturn:
         "/sys",
         "--tmpfs",
         "/run",
+        "--perms",
+        "0700",
+        "--dir",
+        runtime_dir,
         "--symlink",
         str(system),
         "/run/current-system",
@@ -196,6 +201,9 @@ def run(command: list[str]) -> NoReturn:
             "--setenv",
             "TMPDIR",
             "/tmp",
+            "--setenv",
+            "XDG_RUNTIME_DIR",
+            runtime_dir,
             *nix_env,
             "--seccomp",
             str(filter_fd),
