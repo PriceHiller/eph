@@ -35,14 +35,17 @@ int main(int argc, char **argv) {
     perror("eph: cannot query Landlock ABI");
     return 125;
   }
-  if (argc < 3)
+  int command = 1;
+  while (command < argc && strcmp(argv[command], "--") != 0)
+    ++command;
+  if (command + 1 >= argc)
     return 125;
 
   if (abi < 6) {
     fputs("eph: signal isolation requires Landlock ABI 6 or newer\n", stderr);
     return 125;
   }
-  if (abi < 9 && strcmp(argv[1], "--no-relay") != 0) {
+  if (abi < 9 && command > 1) {
     fputs("eph: Unix socket isolation requires Landlock ABI 9 or newer\n",
           stderr);
     return 125;
@@ -60,11 +63,15 @@ int main(int argc, char **argv) {
   int rule_fd =
       (int)syscall(SYS_landlock_create_ruleset, &ruleset, sizeof(ruleset), 0);
   int root_fd = open("/", O_PATH | O_DIRECTORY | O_CLOEXEC);
-  if (rule_fd < 0 || root_fd < 0 ||
-      (strcmp(argv[1], "--no-relay") != 0 &&
-       allow_relay(rule_fd, argv[1]) < 0)) {
+  if (rule_fd < 0 || root_fd < 0) {
     fputs("eph: cannot initialize the Landlock policy\n", stderr);
     return 125;
+  }
+  for (int i = 1; i < command; ++i) {
+    if (allow_relay(rule_fd, argv[i]) < 0) {
+      fprintf(stderr, "eph: cannot allow socket %s\n", argv[i]);
+      return 125;
+    }
   }
 
   /* Landlock denies cross-directory renames and hard links by default.
@@ -83,7 +90,7 @@ int main(int argc, char **argv) {
   close(root_fd);
   close(rule_fd);
 
-  execvp(argv[2], &argv[2]);
+  execvp(argv[command + 1], &argv[command + 1]);
   perror("eph: cannot start command");
   return 126;
 }

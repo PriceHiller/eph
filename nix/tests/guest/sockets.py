@@ -57,7 +57,7 @@ def check_sockets(host_socket: str) -> None:
 
 
 def run_test(launcher: Path) -> None:
-    helper = launcher.resolve().parents[1] / "libexec" / "allow-nix-relay"
+    helper = launcher.resolve().parents[1] / "libexec" / "restrict"
     probe = subprocess.run([helper, "--supported"], check=False)
     if probe.returncode != 1:
         probe.check_returncode()

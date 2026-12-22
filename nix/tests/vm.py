@@ -17,6 +17,7 @@ def check_eph(
     guest_scripts: str,
 ) -> None:
     machine.wait_for_unit("multi-user.target")
+    machine.wait_for_file("/run/eph-systemd-proxy/bus")
     scripts = PurePosixPath(guest_scripts)
     cases = (
         ("isolated writes, read-only system, and private tmp", "filesystem.py"),
@@ -25,6 +26,7 @@ def check_eph(
         ("visible PIDs, scoped signals, private IPC and network", "namespaces.py"),
         ("loopback and Unix socket isolation without the relay", "sockets.py"),
         ("relay policy allows renames but only the relay socket", "relay_policy.py"),
+        ("filtered systemd queries", "systemd_proxy.py"),
         ("unsafe workspace is rejected before launch", "unsafe_workspace.py"),
     )
     for name, script in cases:

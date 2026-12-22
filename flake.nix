@@ -50,7 +50,12 @@
       );
       overlays.default = final: _prev: { eph = final.callPackage ./nix/package.nix { }; };
       homeManagerModules.default = import ./nix/home-manager.nix;
-      nixosModules.default = import ./nix/daemon-relay.nix;
+      nixosModules.default = {
+        imports = [
+          ./nix/daemon-relay.nix
+          ./nix/systemd-proxy.nix
+        ];
+      };
       formatter = forEachSystem ({ system, ... }: treefmtEval.${system}.config.build.wrapper);
     };
 }

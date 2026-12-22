@@ -22,6 +22,8 @@ def check_policy(directory: Path) -> None:
     with socket.socket(socket.AF_UNIX) as client:
         client.connect(str(directory / "relay.sock"))
     with socket.socket(socket.AF_UNIX) as client:
+        client.connect(str(directory / "proxy.sock"))
+    with socket.socket(socket.AF_UNIX) as client:
         try:
             client.connect(str(directory / "other.sock"))
         except PermissionError:
@@ -31,7 +33,7 @@ def check_policy(directory: Path) -> None:
 
 
 def run_test(launcher: Path) -> None:
-    helper = launcher.resolve().parents[1] / "libexec" / "allow-nix-relay"
+    helper = launcher.resolve().parents[1] / "libexec" / "restrict"
     probe = subprocess.run([helper, "--supported"], check=False)
     if probe.returncode == 1:
         print("Skipping relay policy test: Landlock ABI 9 is unavailable")
@@ -41,16 +43,21 @@ def run_test(launcher: Path) -> None:
     with (
         tempfile.TemporaryDirectory() as tmp,
         socket.socket(socket.AF_UNIX) as relay,
+        socket.socket(socket.AF_UNIX) as proxy,
         socket.socket(socket.AF_UNIX) as other,
     ):
         directory = Path(tmp)
         relay_path = directory / "relay.sock"
         relay.bind(str(relay_path))
         relay.listen()
+        proxy_path = directory / "proxy.sock"
+        proxy.bind(str(proxy_path))
+        proxy.listen()
         other.bind(str(directory / "other.sock"))
         other.listen()
+        command = [sys.executable, __file__, "--inside", tmp]
         _ = subprocess.run(
-            [helper, relay_path, sys.executable, __file__, "--inside", tmp],
+            [helper, relay_path, proxy_path, "--", *command],
             check=True,
         )
 

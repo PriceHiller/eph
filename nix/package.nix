@@ -22,7 +22,7 @@ stdenv.mkDerivation {
 
   buildPhase = ''
     runHook preBuild
-    $CC -std=c11 -Wall -Wextra -Werror -O2 src/allow-nix-relay.c -o allow-nix-relay
+    $CC -std=c11 -Wall -Wextra -Werror -O2 src/restrict.c -o restrict
     runHook postBuild
   '';
 
@@ -30,7 +30,7 @@ stdenv.mkDerivation {
     runHook preInstall
 
     mkdir -p "$out/bin" "$out/share"
-    install -Dm755 allow-nix-relay "$out/libexec/allow-nix-relay"
+    install -Dm755 restrict "$out/libexec/restrict"
     ln -s '${lib.meta.getExe bubblewrap}' "$out/libexec/bwrap"
     {
       printf '%s\n' '#!${lib.meta.getExe python3} -I'

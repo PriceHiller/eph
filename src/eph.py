@@ -18,7 +18,8 @@ from typing import NoReturn
 
 LIBEXEC = Path(__file__).resolve().parents[1] / "libexec"
 BWRAP = str(LIBEXEC / "bwrap")
-ALLOW_NIX_RELAY = str(LIBEXEC / "allow-nix-relay")
+RESTRICT = str(LIBEXEC / "restrict")
+SYSTEMD_PROXY = "/run/eph-systemd-proxy/bus"
 HOST_RELAY = "/run/nix-daemon-relay/socket"
 SANDBOX_RELAY = "/nix/var/nix/daemon-socket/socket"
 SESSION_ROOT = Path(f"/var/tmp/eph-{os.getuid()}")
@@ -158,19 +159,19 @@ def socket_filter(*, allow_unix: bool) -> int:
 
 
 def unix_socket_isolation_supported() -> bool:
-    probe = subprocess.run([ALLOW_NIX_RELAY, "--supported"], env={}, check=False)
+    probe = subprocess.run([RESTRICT, "--supported"], env={}, check=False)
     if probe.returncode not in (0, 1):
         raise ValueError("could not determine whether Unix sockets can be isolated")
     return probe.returncode == 0
 
 
-def nix_relay_available() -> bool:
+def relay_available(path: str) -> bool:
     try:
-        relay = os.lstat(HOST_RELAY)
-    except FileNotFoundError:
+        relay = os.lstat(path)
+    except (FileNotFoundError, PermissionError):
         return False
     if not stat.S_ISSOCK(relay.st_mode):
-        raise ValueError(f"expected a Unix socket at {HOST_RELAY}")
+        raise ValueError(f"expected a Unix socket at {path}")
     return True
 
 
@@ -230,10 +231,10 @@ def run(command: list[str], session: Path, lock_fd: int) -> NoReturn:
         work.mkdir(exist_ok=True)
         mounts.extend(("--overlay", str(upper), str(work), str(path)))
 
-    nix_env: list[str] = []
+    relay_env: list[str] = []
+    sockets: list[str] = []
     allow_unix = unix_socket_isolation_supported()
-    use_nix = allow_unix and nix_relay_available()
-    if use_nix:
+    if allow_unix and relay_available(HOST_RELAY):
         mounts.extend(
             (
                 "--tmpfs",
@@ -243,10 +244,22 @@ def run(command: list[str], session: Path, lock_fd: int) -> NoReturn:
                 SANDBOX_RELAY,
             )
         )
-        nix_env = ["--setenv", "NIX_REMOTE", "daemon"]
+        relay_env.extend(("--setenv", "NIX_REMOTE", "daemon"))
+        sockets.append(SANDBOX_RELAY)
+    if allow_unix and relay_available(SYSTEMD_PROXY):
+        sockets.append(SYSTEMD_PROXY)
+        relay_env.extend(
+            (
+                "--setenv",
+                "DBUS_SYSTEM_BUS_ADDRESS",
+                f"unix:path={SYSTEMD_PROXY}",
+                "--setenv",
+                "SYSTEMCTL_FORCE_BUS",
+                "1",
+            )
+        )
     # Signal isolation also applies when seccomp blocks Unix sockets.
-    relay = SANDBOX_RELAY if use_nix else "--no-relay"
-    command = [ALLOW_NIX_RELAY, relay, *command]
+    command = [RESTRICT, *sockets, "--", *command]
 
     filter_fd = socket_filter(allow_unix=allow_unix)
     for name in os.listdir("/proc/self/fd"):
@@ -287,7 +300,7 @@ def run(command: list[str], session: Path, lock_fd: int) -> NoReturn:
             "--setenv",
             "XDG_RUNTIME_DIR",
             runtime_dir,
-            *nix_env,
+            *relay_env,
             "--seccomp",
             str(filter_fd),
             "--",

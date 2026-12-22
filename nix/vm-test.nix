@@ -8,6 +8,13 @@
   nodes.machine =
     { pkgs, ... }:
     {
+      imports = [ ./systemd-proxy.nix ];
+      # Exercise Landlock ABI 9+ instead of skipping the Unix socket checks.
+      boot.kernelPackages = pkgs.linuxPackages_latest;
+      services.eph.systemdProxy = {
+        enable = true;
+        clientUser = "eph-test";
+      };
       virtualisation.additionalPaths = [ ./tests/guest ];
       environment.systemPackages = [
         eph

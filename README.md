@@ -5,8 +5,8 @@ access. Each invocation has its own IPv4 and IPv6 loopback interface.
 Netlink sockets are allowed, so tools such as `ip link` can inspect the
 invocation's network namespace.
 On Landlock ABI 9+, commands can also connect to Unix sockets created
-within the same invocation. The optional Nix relay is the only host socket
-allowed. On older kernels, Eph blocks Unix socket creation.
+within the same invocation. Only the optional Nix relay and filtered systemd
+proxy are allowed as host sockets. On older kernels, Eph blocks Unix socket creation.
 
 Every command runs in a named session. Writes to `$HOME` and the workspace
 persist in that session. Each call gets a fresh `/tmp`.
@@ -79,5 +79,14 @@ Allow the `eph` action in OpenCode to run it without approval.
 For Nix builds inside Eph, the optional NixOS relay requires Landlock ABI 9+.
 Import `inputs.eph.nixosModules.default` and set `services.eph.nixRelay.enable`
 and `services.eph.nixRelay.clientUser`. Relay writes to the host store persist.
+
+For system unit inspection on Landlock ABI 9+, import the same NixOS module
+and set `services.eph.systemdProxy.enable = true;` and
+`services.eph.systemdProxy.clientUser` to your username. This optional
+proxy runs as that user. It permits unit listings, lookups, file state and
+unit property reads. Properties can include environment values and command
+lines. The proxy filters methods and passes replies through unchanged.
+`xdg-dbus-proxy` also permits its standard bus operations, including
+discovery of visible names.
 
 [VM tests](nix/tests/README.md) · [OpenCode plugin](opencode/plugins/eph/README.md)
