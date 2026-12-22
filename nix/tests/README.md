@@ -8,7 +8,10 @@ outside the overlays, environment inheritance
 without overriding the packaged Bubblewrap, visible PIDs, scoped signals, private IPC,
 read-only host `/proc`, nested user namespaces, socket
 isolation with the Nix relay disabled, and rejection of an unsafe workspace
-before the command starts.
+before the command starts. The VM uses the latest kernel in the pinned
+package set to exercise Landlock's Unix socket restrictions. It tests
+systemd queries through the proxy, blocked operations and offline inspection
+after the proxy stops.
 
 ## Run the tests
 
@@ -38,10 +41,12 @@ nix build --no-link -L "path:$PWD#checks.x86_64-linux.eph-vm"
   command strings, so this file uses `shlex.join` to quote arguments at
   that boundary rather than embedding the test bodies in those strings.
 - [`guest/`](guest/) contains the scripts that run inside the VM, both
-  outside and inside Eph. Each Python test takes the launcher path and
+  outside and inside Eph. Most Python tests take the launcher path and
   can run independently as a regular user on a compatible NixOS system,
   for example `python3 nix/tests/guest/namespaces.py /path/to/bin/eph`.
-  The socket test assumes the optional Nix relay is disabled. Tests that
+  The socket test assumes the optional Nix relay is disabled. Run the
+  systemd proxy test only in the disposable VM: it checks that service
+  management requests are denied. Tests that
   need files create and clean up their own fixtures.
 
 ## Set up Python editor support

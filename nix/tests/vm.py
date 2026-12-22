@@ -25,7 +25,7 @@ def check_eph(
         ("inherited environment and pinned Bubblewrap", "environment.py"),
         ("visible PIDs, scoped signals, private IPC and network", "namespaces.py"),
         ("loopback and Unix socket isolation without the relay", "sockets.py"),
-        ("relay policy allows renames but only the relay socket", "relay_policy.py"),
+        ("multiple socket grants and unrelated socket denial", "relay_policy.py"),
         ("filtered systemd queries", "systemd_proxy.py"),
         ("unsafe workspace is rejected before launch", "unsafe_workspace.py"),
     )
@@ -43,3 +43,16 @@ def check_eph(
                 )
             )
             _ = machine.succeed(command + " 2>&1")
+
+    with subtest("offline unit inspection without a proxy"):
+        machine.succeed("systemctl is-active eph-systemd-proxy.service")
+        machine.succeed("systemctl stop eph-systemd-proxy.service")
+        machine.fail("test -S /run/eph-systemd-proxy/bus")
+        run = (
+            f"cd /home/eph-test && runuser -u eph-test -- {launcher} session use bus --"
+        )
+        unit = "eph-systemd-proxy.service"
+        result = machine.succeed(f"{run} systemctl --root=/ is-enabled {unit}")
+        assert result.strip() == "enabled", result
+        error = machine.fail(f"{run} systemctl is-active multi-user.target 2>&1")
+        assert "bus" in error.lower(), error

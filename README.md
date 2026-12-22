@@ -31,6 +31,27 @@ From an Eph checkout on NixOS with unprivileged user namespaces enabled:
 nix run .#eph -- session use demo -- python3 --version
 ```
 
+## Inspect the host
+
+Run ordinary commands through `eph session use check -- …`. The following
+distinctions matter when interpreting diagnostics:
+
+- `ps` and `/proc/<pid>/stat` include host processes. Access checks prevent
+  following their `root` and `fd` links or reading their `fdinfo`.
+- `/sys/class/power_supply` and `/sys/class/drm` expose live host counters
+  subject to normal permissions. Eph's private `/dev` lacks the GPU devices
+  needed by `nvidia-smi`.
+- `ip link` and `/proc/net/dev` describe the invocation's loopback network.
+- `journalctl` can inspect journal files the caller can read.
+- `systemctl --root=/ is-enabled UNIT` inspects unit files without a bus.
+
+The optional [systemd proxy](#install-with-home-manager) supports
+`systemctl list-units`, `is-active`, `is-enabled`, `show` and `status` for
+system units. User sessions and the unfiltered host bus remain private.
+Without the proxy, tools that query the live manager can misreport a service
+as disabled. Check enablement with `--root=/` and distinguish it from
+whether a unit is currently running.
+
 ## Filesystem sessions
 
 Use the same ID to keep home and workspace changes across commands:

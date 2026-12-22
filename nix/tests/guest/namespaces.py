@@ -14,12 +14,16 @@ def namespace(name: str) -> str:
 def check_namespaces(caller: int) -> None:
     assert os.statvfs("/proc").f_flag & os.ST_RDONLY
     assert Path(f"/proc/{caller}/stat").read_text().startswith(f"{caller} ")
-    try:
-        os.readlink(f"/proc/{caller}/root")
-    except PermissionError:
-        pass
-    else:
-        raise AssertionError("sandbox could follow its caller's process root")
+    for path in ("root", "fd/1", "fdinfo/1"):
+        entry = Path(f"/proc/{caller}/{path}")
+        try:
+            if path == "fdinfo/1":
+                entry.read_text()
+            else:
+                entry.readlink()
+        except PermissionError:
+            continue
+        raise AssertionError(f"sandbox could inspect {entry}")
     assert namespace("pid") == os.environ["HOST_PID_NS"]
     assert namespace("ipc") != os.environ["HOST_IPC_NS"]
     assert namespace("net") != os.environ["HOST_NET_NS"]
@@ -30,6 +34,7 @@ def check_namespaces(caller: int) -> None:
     else:
         raise AssertionError("sandbox could signal its caller")
     with subprocess.Popen(["cat"], stdin=subprocess.PIPE) as child:
+        assert "pos:" in Path(f"/proc/{child.pid}/fdinfo/1").read_text()
         child.terminate()
         assert child.wait(timeout=5) == -signal.SIGTERM
     _ = subprocess.run(["unshare", "--user", "--", "true"], check=True)

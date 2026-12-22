@@ -22,13 +22,18 @@ def inspect() -> None:
         (["is-enabled", unit], "enabled"),
         (["show", "-p", "ActiveState", unit], "ActiveState=active"),
         (["list-units", "--no-legend", unit], unit),
+        (["status", "--no-pager", "-n", "0", unit], unit),
     ]:
         output = subprocess.check_output(["systemctl", *args], text=True)
         assert expected in output.split(), output
 
     with socket.socket(socket.AF_UNIX) as client:
         assert client.connect_ex("/run/dbus/system_bus_socket") == errno.EACCES
-    for args in [["GetDefaultTarget"], ["StopUnit", "ss", unit, "replace"]]:
+    for args in [
+        ["GetDefaultTarget"],
+        ["StopUnit", "ss", unit, "replace"],
+        ["StartUnit", "ss", unit, "replace"],
+    ]:
         result = subprocess.run([*MANAGER, *args], capture_output=True, text=True)
         assert result.returncode != 0 and "denied" in result.stderr.lower(), result
 

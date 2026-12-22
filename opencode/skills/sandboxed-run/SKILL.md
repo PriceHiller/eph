@@ -36,6 +36,10 @@ different IDs for parallel work. Home and workspace changes persist even
 after failure and can hide host edits. `/tmp` is fresh each call.
 Host processes are visible. Each invocation has private IPC and can signal
 its own processes. Stop background jobs before the command exits.
+For host diagnostics, `/sys` and process statistics are visible. Network
+tools see private loopback. GPU devices and host process descriptors are
+restricted. Live system unit queries need Eph's optional systemd proxy;
+`systemctl --root=/ is-enabled UNIT` checks unit files without a bus.
 Commands have no default timeout. For commands that might hang, set a deadline
 inside the sandbox, for example `"argv": ["timeout", "30s", "my-test"]`.
 
