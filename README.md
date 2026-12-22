@@ -18,9 +18,10 @@ it under a private `/run/user`. `/proc` shows host processes, and
 follow the connection rules above.
 
 **Use Eph to prevent mistakes with trusted commands.** Commands inherit your
-environment and share the host PID and IPC namespaces. They can signal your
-processes and modify accessible IPC objects. Where permissions allow, paths
-through `/proc/<pid>/root` can reach writable host files.
+environment and can read host files and process information. Each invocation
+has a private IPC namespace. Landlock confines process signals to the
+invocation and its descendants. Eph requires Landlock ABI 6+ (Linux 6.12+
+with Landlock enabled) and refuses to run without signal isolation.
 
 ## Try it
 

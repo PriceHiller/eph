@@ -244,10 +244,9 @@ def run(command: list[str], session: Path, lock_fd: int) -> NoReturn:
             )
         )
         nix_env = ["--setenv", "NIX_REMOTE", "daemon"]
-    if allow_unix:
-        # Apply Landlock before any caller-supplied program runs with AF_UNIX.
-        relay = SANDBOX_RELAY if use_nix else "--no-relay"
-        command = [ALLOW_NIX_RELAY, relay, *command]
+    # Signal isolation also applies when seccomp blocks Unix sockets.
+    relay = SANDBOX_RELAY if use_nix else "--no-relay"
+    command = [ALLOW_NIX_RELAY, relay, *command]
 
     filter_fd = socket_filter(allow_unix=allow_unix)
     for name in os.listdir("/proc/self/fd"):
@@ -264,6 +263,7 @@ def run(command: list[str], session: Path, lock_fd: int) -> NoReturn:
         [
             BWRAP,
             "--unshare-user",
+            "--unshare-ipc",
             "--unshare-net",
             "--cap-drop",
             "ALL",

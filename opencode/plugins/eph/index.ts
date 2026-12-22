@@ -94,7 +94,7 @@ export default {
           'No default timeout. To set a deadline, start argv with "timeout", "30s" or another duration. ' +
           "Reuse the same id for related commands, one at a time. Home and workspace writes persist " +
           "in the session and can hide host edits. /tmp is fresh each call. " +
-          "Host processes and IPC are shared. Avoid broad signals and background jobs. " +
+          "Host processes are visible. IPC is private and signals are scoped to this call. Avoid background jobs. " +
           "Other host paths are generally readable. Direct external networking is blocked. Use eph by default for " +
           "local checks, tests, builds, and formatting previews. Don't invoke eph through the host shell " +
           "or retry a command there without approval. Use the regular edit tools for intentional changes.",

@@ -5,7 +5,7 @@ launcher as an ordinary user, through the same launcher symlink the
 OpenCode plugin uses. It checks isolated home and workspace writes, a
 fresh `/tmp`, workspace-scoped session reuse and cleanup, read-only paths
 outside the overlays, environment inheritance
-without overriding the packaged Bubblewrap, shared PID and IPC namespaces,
+without overriding the packaged Bubblewrap, visible PIDs, scoped signals, private IPC,
 read-only host `/proc`, nested user namespaces, socket
 isolation with the Nix relay disabled, and rejection of an unsafe workspace
 before the command starts.

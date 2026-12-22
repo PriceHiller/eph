@@ -38,7 +38,11 @@ int main(int argc, char **argv) {
   if (argc < 3)
     return 125;
 
-  if (abi < 9) {
+  if (abi < 6) {
+    fputs("eph: signal isolation requires Landlock ABI 6 or newer\n", stderr);
+    return 125;
+  }
+  if (abi < 9 && strcmp(argv[1], "--no-relay") != 0) {
     fputs("eph: Unix socket isolation requires Landlock ABI 9 or newer\n",
           stderr);
     return 125;
@@ -46,17 +50,20 @@ int main(int argc, char **argv) {
 
   /* Sockets created within this domain remain accessible without a rule. */
   struct landlock_ruleset_attr ruleset = {
-      .handled_access_fs =
-          LANDLOCK_ACCESS_FS_RESOLVE_UNIX | LANDLOCK_ACCESS_FS_REFER,
-      .scoped = LANDLOCK_SCOPE_ABSTRACT_UNIX_SOCKET,
+      .handled_access_fs = LANDLOCK_ACCESS_FS_REFER,
+      .scoped = LANDLOCK_SCOPE_SIGNAL,
   };
+  if (abi >= 9) {
+    ruleset.handled_access_fs |= LANDLOCK_ACCESS_FS_RESOLVE_UNIX;
+    ruleset.scoped |= LANDLOCK_SCOPE_ABSTRACT_UNIX_SOCKET;
+  }
   int rule_fd =
       (int)syscall(SYS_landlock_create_ruleset, &ruleset, sizeof(ruleset), 0);
   int root_fd = open("/", O_PATH | O_DIRECTORY | O_CLOEXEC);
   if (rule_fd < 0 || root_fd < 0 ||
       (strcmp(argv[1], "--no-relay") != 0 &&
        allow_relay(rule_fd, argv[1]) < 0)) {
-    fputs("eph: cannot initialize the Unix socket policy\n", stderr);
+    fputs("eph: cannot initialize the Landlock policy\n", stderr);
     return 125;
   }
 
@@ -70,7 +77,7 @@ int main(int argc, char **argv) {
               &allow_refer, 0) < 0 ||
       prctl(PR_SET_NO_NEW_PRIVS, 1L, 0L, 0L, 0L) < 0 ||
       syscall(SYS_landlock_restrict_self, rule_fd, 0) < 0) {
-    perror("eph: cannot enforce the Unix socket policy");
+    perror("eph: cannot enforce the Landlock policy");
     return 125;
   }
   close(root_fd);
