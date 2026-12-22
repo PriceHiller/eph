@@ -11,7 +11,9 @@ isolation with the Nix relay disabled, and rejection of an unsafe workspace
 before the command starts. The VM uses the latest kernel in the pinned
 package set to exercise Landlock's Unix socket restrictions. It tests
 systemd queries through the proxy, blocked operations and offline inspection
-after the proxy stops.
+after the proxy stops. It also compares host network counters with the
+private network inside Eph, checks telemetry socket activation and removal,
+and uses fixtures for DRM client accounting and NVIDIA power state checks.
 
 ## Run the tests
 

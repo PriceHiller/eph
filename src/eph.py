@@ -20,6 +20,7 @@ LIBEXEC = Path(__file__).resolve().parents[1] / "libexec"
 BWRAP = str(LIBEXEC / "bwrap")
 RESTRICT = str(LIBEXEC / "restrict")
 SYSTEMD_PROXY = "/run/eph-systemd-proxy/bus"
+TELEMETRY = "/run/eph-telemetry/socket"
 HOST_RELAY = "/run/nix-daemon-relay/socket"
 SANDBOX_RELAY = "/nix/var/nix/daemon-socket/socket"
 SESSION_ROOT = Path(f"/var/tmp/eph-{os.getuid()}")
@@ -258,6 +259,8 @@ def run(command: list[str], session: Path, lock_fd: int) -> NoReturn:
                 "1",
             )
         )
+    if allow_unix and relay_available(TELEMETRY):
+        sockets.append(TELEMETRY)
     # Signal isolation also applies when seccomp blocks Unix sockets.
     command = [RESTRICT, *sockets, "--", *command]
 

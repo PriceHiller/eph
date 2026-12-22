@@ -37,6 +37,11 @@ stdenv.mkDerivation {
       cat src/eph.py
     } > "$out/bin/eph"
     chmod +x "$out/bin/eph"
+    {
+      printf '%s\n' '#!${lib.meta.getExe python3} -I'
+      cat src/telemetry-client.py
+    } > "$out/bin/eph-telemetry"
+    chmod +x "$out/bin/eph-telemetry"
 
     cp -r opencode "$out/share/eph"
     ln -s "$out/bin/eph" "$out/share/eph/eph-launcher"

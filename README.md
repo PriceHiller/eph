@@ -5,8 +5,9 @@ access. Each invocation has its own IPv4 and IPv6 loopback interface.
 Netlink sockets are allowed, so tools such as `ip link` can inspect the
 invocation's network namespace.
 On Landlock ABI 9+, commands can also connect to Unix sockets created
-within the same invocation. Only the optional Nix relay and filtered systemd
-proxy are allowed as host sockets. On older kernels, Eph blocks Unix socket creation.
+within the same invocation. The optional Nix relay, filtered systemd proxy
+and telemetry service are the only allowed host sockets. On older kernels,
+Eph blocks Unix socket creation.
 
 Every command runs in a named session. Writes to `$HOME` and the workspace
 persist in that session. Each call gets a fresh `/tmp`.
@@ -109,5 +110,36 @@ unit property reads. Properties can include environment values and command
 lines. The proxy filters methods and passes replies through unchanged.
 `xdg-dbus-proxy` also permits its standard bus operations, including
 discovery of visible names.
+
+## Optional host telemetry
+
+Enable the socket in your NixOS configuration and install the updated Eph
+package for the same user:
+
+```nix
+{
+  imports = [ inputs.eph.nixosModules.default ];
+  services.eph.telemetry = {
+    enable = true;
+    clientUser = "alice";
+    # nvidia.enable = true; # Optional, see below.
+  };
+}
+```
+
+Run `eph session use check -- eph-telemetry` on Landlock ABI 9+. Each
+connection starts an unprivileged collector as `clientUser`. It sends one
+JSON object and exits. Clients supply no commands, filenames or options.
+
+- `network` reports cumulative host RX/TX bytes per interface.
+- `drm_clients` groups readable GPU descriptors for this user by PCI
+  address and client ID. Shared descriptors list multiple PIDs. Engine
+  counters (`engine_ns`) are cumulative; compare two snapshots using
+  `monotonic_ns` to estimate utilization. Missing or inaccessible devices
+  may yield an empty list. `drm_scan_limited` indicates a collection limit.
+- `nvidia` is `null` unless explicitly enabled and available. The collector
+  skips `nvidia-smi` unless every bound NVIDIA GPU reports `active`. A
+  state change during collection can still wake a GPU. Leave this off for
+  battery measurements where keeping the GPU asleep matters.
 
 [VM tests](nix/tests/README.md) · [OpenCode plugin](opencode/plugins/eph/README.md)

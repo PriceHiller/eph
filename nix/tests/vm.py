@@ -27,6 +27,7 @@ def check_eph(
         ("loopback and Unix socket isolation without the relay", "sockets.py"),
         ("multiple socket grants and unrelated socket denial", "relay_policy.py"),
         ("filtered systemd queries", "systemd_proxy.py"),
+        ("on-demand host counters", "telemetry.py"),
         ("unsafe workspace is rejected before launch", "unsafe_workspace.py"),
     )
     for name, script in cases:
@@ -56,3 +57,8 @@ def check_eph(
         assert result.strip() == "enabled", result
         error = machine.fail(f"{run} systemctl is-active multi-user.target 2>&1")
         assert "bus" in error.lower(), error
+
+    with subtest("telemetry is opt-in"):
+        machine.succeed("systemctl stop eph-telemetry.socket")
+        error = machine.fail(f"{run} eph-telemetry 2>&1")
+        assert "No such file" in error, error

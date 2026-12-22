@@ -54,6 +54,7 @@
         imports = [
           ./nix/daemon-relay.nix
           ./nix/systemd-proxy.nix
+          ./nix/telemetry.nix
         ];
       };
       formatter = forEachSystem ({ system, ... }: treefmtEval.${system}.config.build.wrapper);
