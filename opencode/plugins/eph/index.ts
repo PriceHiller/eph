@@ -1,5 +1,5 @@
 import { realpath } from "node:fs/promises";
-import { hasErrorCode, run } from "./run.ts";
+import { hasErrorCode, run, type ReportProgress } from "./run.ts";
 
 // Home Manager links this to the packaged executable, independent of the
 // service's PATH, project settings, or the tool input.
@@ -8,6 +8,7 @@ const launcher = new URL("../../eph-launcher", import.meta.url);
 // The subset of the OpenCode server plugin API that Eph uses.
 interface ToolCallContext {
   signal: AbortSignal;
+  progress: ReportProgress;
   agent: string;
   sessionID: string;
   messageID: string;
@@ -90,6 +91,7 @@ export default {
         name: "eph",
         description:
           'Run a command in a named offline sandbox: {"action":"use","id":"build","argv":["cargo","test"]}. ' +
+          'No default timeout. To set a deadline, start argv with "timeout", "30s" or another duration. ' +
           "Reuse the same id for related commands, one at a time. Home and workspace writes persist " +
           "in the session and can hide host edits. /tmp and processes are fresh each call. " +
           "Other host paths are generally readable. Direct external networking is blocked. Use eph by default for " +
@@ -181,7 +183,13 @@ export default {
             );
           }
 
-          return run(executable, argv, ctx.location.directory, signal);
+          return run(
+            executable,
+            argv,
+            ctx.location.directory,
+            signal,
+            context.progress,
+          );
         },
       });
     });

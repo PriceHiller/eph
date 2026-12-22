@@ -219,21 +219,72 @@ test("reports signal termination separately from the transcript", async (t) => {
   ]);
 });
 
-test("cancels and times out a running child", async (t) => {
+test("a quiet command stays cancellable past five minutes even with stalled progress", async (t) => {
   const cwd = await workspace(t);
   const script = join(cwd, "helper.mjs");
   await writeFile(script, `setInterval(() => {}, 60000);`);
   const controller = new AbortController();
-  const abortTimer = setTimeout(() => controller.abort(), 100);
-  t.after(() => clearTimeout(abortTimer));
-  await assert.rejects(
-    run(process.execPath, [script], cwd, controller.signal, 2000),
-    /eph cancelled/,
+  t.after(() => controller.abort());
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const updates: string[] = [];
+  const task = run(
+    process.execPath,
+    [script],
+    cwd,
+    controller.signal,
+    (update) => {
+      updates.push(update.status);
+      return new Promise<void>(() => {});
+    },
   );
-  await assert.rejects(
-    run(process.execPath, [script], cwd, new AbortController().signal, 100),
-    /eph timed out/,
+  await t.waitFor(() => {
+    t.mock.timers.tick(2000);
+    assert.match(updates[0] ?? "", /no output yet/);
+  });
+  t.mock.timers.tick(5 * 60 * 1000);
+  assert.equal(updates.length, 1);
+  controller.abort();
+  await assert.rejects(task, /eph cancelled/);
+});
+
+test("previews the latest line without changing captured output or relying on progress delivery", async (t) => {
+  const cwd = await workspace(t);
+  const script = join(cwd, "helper.mjs");
+  const output = "start\n10%\r\x1b[32mCompiling 🙂\x1b[0m\n";
+  await writeFile(
+    script,
+    `
+    import { existsSync, writeSync } from "node:fs";
+    writeSync(1, "start\\n10%\\r");
+    writeSync(2, "\\x1b[32mCompiling 🙂\\x1b[0m\\n");
+    const timer = setInterval(() => {
+      if (existsSync("finish")) clearInterval(timer);
+    }, 10);
+  `,
   );
+  const controller = new AbortController();
+  t.after(() => controller.abort());
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const previews: string[] = [];
+  const task = run(
+    process.execPath,
+    [script],
+    cwd,
+    controller.signal,
+    async (update) => {
+      previews.push(update.output);
+      throw new Error("client disconnected");
+    },
+  );
+  await t.waitFor(() => {
+    t.mock.timers.tick(2000);
+    assert.equal(previews.at(-1), "Compiling 🙂");
+  });
+  await writeFile(join(cwd, "finish"), "");
+  assert.deepEqual((await task).output, { output, exitCode: 0 });
+  const count = previews.length;
+  t.mock.timers.tick(2000);
+  assert.equal(previews.length, count);
 });
 
 test("fails closed on launcher startup errors", async (t) => {
@@ -304,6 +355,7 @@ test("validates argv and enforces the eph permission before launch", async () =>
   assert.ok(tool);
   const context = {
     signal: new AbortController().signal,
+    progress: async () => {},
     agent: "build",
     sessionID: "s",
     messageID: "m",
@@ -316,7 +368,7 @@ test("validates argv and enforces the eph permission before launch", async () =>
     tool.execute({ ...use, argv: ["printf", "invalid\0"] }, context),
     /without NUL bytes/,
   );
-  assert.deepEqual(checks, []);
+  assert.equal(checks.length, 0);
   await assert.rejects(
     tool.execute({ ...use, argv: ["pwd"] }, context),
     /permission denied/,

@@ -1,5 +1,8 @@
 {
   "name": "opencode-eph",
   "type": "module",
-  "exports": "./index.ts"
+  "exports": {
+    ".": "./index.ts",
+    "./tui": "./tui.tsx"
+  }
 }

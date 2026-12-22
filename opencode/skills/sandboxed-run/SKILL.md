@@ -34,6 +34,8 @@ Pass variable values as separate arguments rather than interpolating them into
 the shell script. Reuse the same ID for related calls, one at a time. Use
 different IDs for parallel work. Home and workspace changes persist even
 after failure and can hide host edits. `/tmp` and processes are fresh each call.
+Commands have no default timeout. For commands that might hang, set a deadline
+inside the sandbox, for example `"argv": ["timeout", "30s", "my-test"]`.
 
 List sessions with `{"action":"list"}`. To discard your task's changes,
 use `{"action":"reset","id":"check"}` or remove the session with

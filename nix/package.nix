@@ -15,6 +15,7 @@ stdenv.mkDerivation {
       ../opencode/plugins/eph/index.ts
       ../opencode/plugins/eph/package.json
       ../opencode/plugins/eph/run.ts
+      ../opencode/plugins/eph/tui.tsx
       ../opencode/skills
     ];
   };
