@@ -26,12 +26,20 @@ def check_environment(launcher: Path, home: Path) -> None:
             "NIX_CONFIG": "show-trace = true",
             "TMPDIR": "/var/tmp",
             "XDG_RUNTIME_DIR": str(home),
+            "EXPECTED_HOSTNAME": os.uname().nodename,
+            "EXPECTED_CPUS": Path("/sys/devices/system/cpu/online").read_text(),
         },
         check=True,
     )
 
 
 def check_sandbox() -> None:
+    assert os.uname().nodename == os.environ["EXPECTED_HOSTNAME"]
+    online = Path("/sys/devices/system/cpu/online")
+    assert online.read_text() == os.environ["EXPECTED_CPUS"]
+    assert Path("/run/systemd/system").is_dir()
+    for path in ("/sys", "/run"):
+        assert os.statvfs(path).f_flag & os.ST_RDONLY, path
     assert os.environ["NIX_CONFIG"] == "show-trace = true"
     assert os.environ["TMPDIR"] == "/tmp"
     runtime = Path(os.environ["XDG_RUNTIME_DIR"])

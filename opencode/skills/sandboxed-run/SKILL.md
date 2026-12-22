@@ -33,7 +33,9 @@ If you need pipes or redirection, run a shell **inside** `eph`:
 Pass variable values as separate arguments rather than interpolating them into
 the shell script. Reuse the same ID for related calls, one at a time. Use
 different IDs for parallel work. Home and workspace changes persist even
-after failure and can hide host edits. `/tmp` and processes are fresh each call.
+after failure and can hide host edits. `/tmp` is fresh each call.
+Host processes and IPC are shared. Avoid broad signals and stop background
+jobs before the command exits.
 Commands have no default timeout. For commands that might hang, set a deadline
 inside the sandbox, for example `"argv": ["timeout", "30s", "my-test"]`.
 

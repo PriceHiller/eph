@@ -2,6 +2,8 @@
 
 Run commands on NixOS with your usual tools and no direct external network
 access. Each invocation has its own IPv4 and IPv6 loopback interface.
+Netlink sockets are allowed, so tools such as `ip link` can inspect the
+invocation's network namespace.
 On Landlock ABI 9+, commands can also connect to Unix sockets created
 within the same invocation. The optional Nix relay is the only host socket
 allowed. On older kernels, Eph blocks Unix socket creation.
@@ -9,8 +11,16 @@ allowed. On older kernels, Eph blocks Unix socket creation.
 Every command runs in a named session. Writes to `$HOME` and the workspace
 persist in that session. Each call gets a fresh `/tmp`.
 Each invocation also gets a private `$XDG_RUNTIME_DIR` at `/run/user/<uid>`.
-Other host paths are generally read-only. **Eph is not a confidentiality
-boundary:** commands can read visible host files and inherit your environment.
+Commands see the host hostname and generally read-only host paths, including
+`/sys` and `/run`. If the user's runtime directory is missing, Eph creates
+it under a private `/run/user`. `/proc` shows host processes, and
+`/dev` provides a minimal set of devices. Visible host sockets still
+follow the connection rules above.
+
+**Use Eph to prevent mistakes with trusted commands.** Commands inherit your
+environment and share the host PID and IPC namespaces. They can signal your
+processes and modify accessible IPC objects. Where permissions allow, paths
+through `/proc/<pid>/root` can reach writable host files.
 
 ## Try it
 
@@ -34,8 +44,9 @@ eph session destroy experiment
 ```
 
 `use` creates the session on first use. Changes persist even when a command
-fails. Each call starts fresh processes with a new `/tmp`, runtime directory
-and network namespace. Only one command can use a given session at a time.
+fails. Each call gets a new `/tmp`, runtime directory and network namespace.
+Only one invocation can use a given session at a time. Background processes
+can outlive the invocation, so stop them before reusing or removing a session.
 
 Sessions belong to the current user and workspace (the nearest Git root
 below home or `/`, otherwise the current directory). IDs start with an ASCII

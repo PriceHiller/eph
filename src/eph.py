@@ -138,7 +138,7 @@ def socket_filter(*, allow_unix: bool) -> int:
     for syscall in (425, 426, 427):  # io_uring_{setup,enter,register}
         program.extend(((0x15, 0, 1, syscall), (0x06, 0, 0, deny)))
     # Bubblewrap's private network namespace has only loopback.
-    families = [socket.AF_INET, socket.AF_INET6]
+    families = [socket.AF_INET, socket.AF_INET6, socket.AF_NETLINK]
     if allow_unix:
         families.append(socket.AF_UNIX)
     program.append((0x15, 0, len(families) + 2, socket_nr))
@@ -201,34 +201,23 @@ def run(command: list[str], session: Path, lock_fd: int) -> NoReturn:
         if os.statvfs(path).f_flag & os.ST_NOEXEC:
             raise ValueError(f"cannot overlay a noexec path: {path}")
 
-    system = Path("/run/current-system").resolve(strict=True)
-    if Path("/nix/store") not in system.parents:
-        raise ValueError("expected /run/current-system to resolve into /nix/store")
     runtime_dir = f"/run/user/{user.pw_uid}"
     mounts = [
         "--ro-bind",
         "/",
         "/",
-        "--proc",
-        "/proc",
         "--dev",
         "/dev",
-        "--tmpfs",
-        "/sys",
-        "--tmpfs",
-        "/run",
-        "--perms",
-        "0700",
-        "--dir",
-        runtime_dir,
-        "--symlink",
-        str(system),
-        "/run/current-system",
         "--perms",
         "1777",
         "--tmpfs",
         str(temp),
     ]
+    # Without a login session, the mount point may be missing on read-only /run.
+    if Path(runtime_dir).is_dir():
+        mounts.extend(("--perms", "0700", "--tmpfs", runtime_dir))
+    else:
+        mounts.extend(("--tmpfs", "/run/user", "--perms", "0700", "--dir", runtime_dir))
     mounts.extend(("--tmpfs", str(SESSION_ROOT)))
     os.set_inheritable(lock_fd, True)
     mounts.extend(("--sync-fd", str(lock_fd)))
@@ -275,12 +264,7 @@ def run(command: list[str], session: Path, lock_fd: int) -> NoReturn:
         [
             BWRAP,
             "--unshare-user",
-            "--unshare-pid",
-            "--unshare-ipc",
             "--unshare-net",
-            "--unshare-uts",
-            "--hostname",
-            "eph",
             "--cap-drop",
             "ALL",
             "--die-with-parent",

@@ -33,7 +33,9 @@ def check_sockets(host_socket: str) -> None:
         with socket.socket(family, socket.SOCK_DGRAM) as udp:
             assert udp.connect_ex((external, 53)) == errno.ENETUNREACH
 
-    check_blocked(socket.AF_NETLINK)
+    # On Linux, if_nameindex queries interfaces via NETLINK_ROUTE.
+    assert [name for _, name in socket.if_nameindex()] == ["lo"]
+    check_blocked(socket.AF_VSOCK)
     if not host_socket:
         check_blocked(socket.AF_UNIX)
         return
