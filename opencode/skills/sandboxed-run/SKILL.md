@@ -50,7 +50,5 @@ use `{"action":"reset","id":"check"}` or remove the session with
 `{"action":"destroy","id":"check"}`. Only clean up sessions you created.
 
 Check the exit status and combined stdout/stderr. For long output, inspect the
-returned log path with the read tool as needed. If the command needs direct
-network access or persistent host writes, explain why and request approval
-through the host shell. Don't retry outside `eph` automatically. Use the normal
-edit tools for intentional file changes.
+returned log path with the read tool as needed. Use the normal edit tools for
+intentional file changes.
